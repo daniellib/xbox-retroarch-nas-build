@@ -1,0 +1,24 @@
+@@@ yabause/src/vdp1.c
+@ 332 331
+extern void VIDSoftVdp1SwapFrameBuffer(void);
+@ 552 551
+   /* The pictures change places and the drawing starts one line after the
+      V-Blank OUT interrupt. A game looks in that interrupt whether the last
+      drawing is finished, and asks for the change if so (Astal). */
+   if (yabsys.LineCount == 1)
+   {
+      if (Vdp1External.manualchange)
+      {
+         VIDSoftVdp1SwapFrameBuffer();
+         if (Vdp1Regs->PTMR != 2)
+            Vdp1Regs->EDSR >>= 1;
+      }
+      if (Vdp1Regs->PTMR == 2 && Vdp1External.newframe)
+      {
+         Vdp1External.newframe = 0;
+         Vdp1Draw();
+      }
+   }
+
+@@@ yabause/src/vdp2.c
+@ 452 459
