@@ -1,0 +1,25 @@
+@@@ yabause/src/bios.c
+@ 1600 1599
+#include "vdp1.h"
+#include "vdp2.h"
+@ 1630 1629
+   log_cb(RETRO_LOG_WARN, "vdp2 TVMD=%04X RAMCTL=%04X BGON=%04X CHCTLA=%04X CHCTLB=%04X BMPNA=%04X BMPNB=%04X PNCN0=%04X PNCN1=%04X PLSZ=%04X MPOFN=%04X", Vdp2Regs->TVMD, Vdp2Regs->RAMCTL, Vdp2Regs->BGON, Vdp2Regs->CHCTLA, Vdp2Regs->CHCTLB, Vdp2Regs->BMPNA, Vdp2Regs->BMPNB, Vdp2Regs->PNCN0, Vdp2Regs->PNCN1, Vdp2Regs->PLSZ, Vdp2Regs->MPOFN);
+   log_cb(RETRO_LOG_WARN, "vdp2 SCRCTL=%04X ZMCTL=%04X VCSTA=%08lX LSTA0=%08lX LSTA1=%08lX ZMXN0=%08lX ZMYN0=%08lX ZMXN1=%08lX ZMYN1=%08lX SCXIN0=%04X SCYIN0=%04X SCXIN1=%04X SCYIN1=%04X", Vdp2Regs->SCRCTL, Vdp2Regs->ZMCTL, (unsigned long)Vdp2Regs->VCSTA.all, (unsigned long)Vdp2Regs->LSTA0.all, (unsigned long)Vdp2Regs->LSTA1.all, (unsigned long)Vdp2Regs->ZMXN0.all, (unsigned long)Vdp2Regs->ZMYN0.all, (unsigned long)Vdp2Regs->ZMXN1.all, (unsigned long)Vdp2Regs->ZMYN1.all, Vdp2Regs->SCXIN0, Vdp2Regs->SCYIN0, Vdp2Regs->SCXIN1, Vdp2Regs->SCYIN1);
+   log_cb(RETRO_LOG_WARN, "vdp2 PRINA=%04X PRINB=%04X PRIR=%04X CRAOFA=%04X CRAOFB=%04X CYCA0L=%04X CYCA0U=%04X CYCA1L=%04X CYCA1U=%04X CYCB0L=%04X CYCB0U=%04X CYCB1L=%04X CYCB1U=%04X vdp1 TVMR=%04X FBCR=%04X PTMR=%04X", Vdp2Regs->PRINA, Vdp2Regs->PRINB, Vdp2Regs->PRIR, Vdp2Regs->CRAOFA, Vdp2Regs->CRAOFB, Vdp2Regs->CYCA0L, Vdp2Regs->CYCA0U, Vdp2Regs->CYCA1L, Vdp2Regs->CYCA1U, Vdp2Regs->CYCB0L, Vdp2Regs->CYCB0U, Vdp2Regs->CYCB1L, Vdp2Regs->CYCB1U, Vdp1Regs->TVMR, Vdp1Regs->FBCR, Vdp1Regs->PTMR);
+@@@ yabause/src/sh2int.c
+@ 189 189
+static u32 FASTCALL FetchVram(SH2_struct *sh, u32 addr)
+@ 195 194
+
+//////////////////////////////////////////////////////////////////////////////
+
+// X-Men: Children of the Atom keeps a part of its program in the sound memory
+extern u16 FASTCALL SoundRamReadWord(u32 addr);
+static u32 FASTCALL FetchSoundRam(SH2_struct *sh, u32 addr)
+{
+   return SoundRamReadWord(addr);
+}
+@ 2791 2790
+            case 0x05a: // Sound Ram
+               msh->fetchlist[i] = ssh->fetchlist[i] = FetchSoundRam;
+               break;
