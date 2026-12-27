@@ -31,6 +31,8 @@ jobs:
           cd clown
           git checkout -q a4e557c73258e890fd94542d88c6249d8d98ed75
           git submodule update --init --recursive --depth 1
+          cp -r ../review/test ../test
+          for f in ../test/p[1-8].txt; do python3 ../test/app.py . "$f"; done
           cmake -S . -B bw -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_BUILD_TYPE=Release -DUNITY_BUILD=ON -DCMAKE_SHARED_LINKER_FLAGS="-static -static-libgcc -s"
           cmake --build bw -j4
           mkdir -p ../out
@@ -42,6 +44,7 @@ jobs:
           cd yabause
           git checkout -q 80f30ebb54f5799b5eab577cef4fffb94c9f5ece
           git apply ../review/cores/yabause-stream.patch
+          for f in ../review/test/y*.txt; do python3 ../review/test/app.py . "$f"; done
           cd yabause/src/libretro
           make -j4 platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-gcc
           x86_64-w64-mingw32-strip --strip-unneeded yabause_libretro.dll
@@ -256,7 +259,7 @@ jobs:
           $path = 'pkg/msvc-uwp/RetroArch-msvcUWP/Package.appxmanifest'
           [xml]$m = Get-Content $path -Raw
           if ($m.Package.Identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $m.Package.Identity.Publisher -ne 'CN=libretro') { throw 'Unexpected upstream identity' }
-          $m.Package.Identity.Version = '1.22.2.6'
+          $m.Package.Identity.Version = '1.22.2.7'
           $m.Save((Join-Path $PWD $path))
           $key = Join-Path $PWD 'pkg/msvc-uwp/RetroArch-msvcUWP/RetroArch-msvcUWP_TemporaryKey.pfx'
           $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($key, '')
@@ -278,7 +281,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force ../artifact | Out-Null
-          $packages = @(Get-ChildItem pkg/msvc-uwp/AppPackages -Recurse -Filter 'RetroArch-msvcUWP_1.22.2.6_x64.appx')
+          $packages = @(Get-ChildItem pkg/msvc-uwp/AppPackages -Recurse -Filter 'RetroArch-msvcUWP_1.22.2.7_x64.appx')
           if ($packages.Count -ne 1) { throw "Expected one exact x64 package; found $($packages.Count)" }
           $package = $packages[0]
           "BUILT_APPX=$($package.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -288,7 +291,7 @@ jobs:
             $reader = [System.IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open())
             try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
             $identity = $manifest.Package.Identity
-            if ($identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $identity.Publisher -ne 'CN=libretro' -or $identity.Version -ne '1.22.2.6' -or $identity.ProcessorArchitecture -ne 'x64') { throw 'Output identity mismatch' }
+            if ($identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $identity.Publisher -ne 'CN=libretro' -or $identity.Version -ne '1.22.2.7' -or $identity.ProcessorArchitecture -ne 'x64') { throw 'Output identity mismatch' }
             $baseline = Resolve-Path exact-baseline
             $files = @(Get-ChildItem exact-baseline -File -Filter '*.dll') + @(Get-ChildItem exact-baseline/cores -File -Filter '*.dll')
             foreach ($file in $files) {
@@ -302,7 +305,7 @@ jobs:
               try { $actual = [Convert]::ToHexString($sha.ComputeHash($stream)).ToLowerInvariant() } finally { $stream.Dispose(); $sha.Dispose() }
               if ($actual -ne (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) { throw "Changed baseline DLL: $name" }
             }
-            @{ sourceCommit='fac75f5d667f2a501c33b52c70e135d6395266dc'; packageVersion='1.22.2.6'; identityName=$identity.Name; publisher=$identity.Publisher; preservedDllCount=$files.Count; packageSha256=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); packageBytes=$package.Length; baselineSha256='0b327bf6cc4d0b18caa0a0fc2337c96b53920f46bbfd136920e1ed9e5656b00a'; signingCertificateSha256='881ef621c708e52248b21bc9fa1c4c1c0be603f3f13f0419b6aa6bf5295d1bb2'; nativeXboxSmokeTest='Required before accepting fix' } | ConvertTo-Json | Set-Content ../artifact/build-review.json
+            @{ sourceCommit='fac75f5d667f2a501c33b52c70e135d6395266dc'; packageVersion='1.22.2.7'; identityName=$identity.Name; publisher=$identity.Publisher; preservedDllCount=$files.Count; packageSha256=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); packageBytes=$package.Length; baselineSha256='0b327bf6cc4d0b18caa0a0fc2337c96b53920f46bbfd136920e1ed9e5656b00a'; signingCertificateSha256='881ef621c708e52248b21bc9fa1c4c1c0be603f3f13f0419b6aa6bf5295d1bb2'; nativeXboxSmokeTest='Required before accepting fix' } | ConvertTo-Json | Set-Content ../artifact/build-review.json
           } finally { $zip.Dispose() }
       - name: Upload the package
         uses: actions/upload-artifact@v4
