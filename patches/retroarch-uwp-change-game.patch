@@ -1,0 +1,127 @@
+diff --git a/uwp/uwp_main.cpp b/uwp/uwp_main.cpp
+index 552a378..9d9d920 100644
+--- a/uwp/uwp_main.cpp
++++ b/uwp/uwp_main.cpp
+@@ -48,6 +48,8 @@
+ #include "uwp_main.h"
+ #include "../retroarch.h"
+ #include "../frontend/frontend.h"
++#include "../frontend/frontend_driver.h"
++#include "../tasks/task_content.h"
+ #include "../input/input_keymaps.h"
+ #include "../verbosity.h"
+ #include "uwp_func.h"
+@@ -361,6 +363,9 @@ void App::Run()
+       int ret;
+       CoreWindow::GetForCurrentThread().Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+ 
++      if (uwp_start_pending)
++         ChangeGame();
++
+       ret = runloop_iterate();
+ 
+       task_queue_check();
+@@ -443,17 +448,33 @@ void App::Uninitialize()
+ 
+ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEventArgs const& args)
+ {
+-   int argc = 0;
+-   std::vector<char*> argv;
+-   /* using std::string as temp buf instead of char* array
+-    * to avoid manual char allocations */
+-   std::vector<std::string> argvTmp;
+-
+-   /* Start only if not already initialized.
+-    * If there is a game in progress, just return */
+    if (m_initialized || uwp_start_pending)
+    {
++      int argc = 0;
++      std::vector<char*> argv;
++      /* using std::string as temp buf instead of char* array
++       * to avoid manual char allocations */
++      std::vector<std::string> argvTmp;
++
+       ParseProtocolArgs(args, &argc, &argv, &argvTmp);
++
++      /* With a game still open in the background, the frontend was used to
++       * pick another one. Run() changes over to it. The same game again
++       * just carries on. */
++      if (     m_initialized
++            && argc > 1
++            && (     argvTmp != uwp_start_args
++                  || !(content_state_get_ptr()->flags & CONTENT_ST_FLAG_IS_INITED)))
++      {
++         size_t i;
++         uwp_start_args.swap(argvTmp);
++         uwp_start_argv.clear();
++         for (i = 0; i < uwp_start_args.size(); i++)
++            uwp_start_argv.push_back((char*)uwp_start_args[i].c_str());
++         uwp_start_argv.push_back(nullptr);
++         uwp_start_argc    = (int)uwp_start_args.size();
++         uwp_start_pending = true;
++      }
+       return;
+    }
+ 
+@@ -524,6 +545,32 @@ void App::Start()
+    }
+ }
+ 
++/* Close the running game like "Close Content" does, then start the new one
++ * like rarch_main() does. */
++void App::ChangeGame()
++{
++   content_ctx_info_t info;
++   bool load_dummy_core  = true;
++
++   uwp_start_pending     = false;
++   RARCH_LOG("[UWP] Another game was picked, changing to it.\n");
++
++   command_event(CMD_EVENT_UNLOAD_CORE, &load_dummy_core);
++   uwp_clear_vfs_cache();
++
++   info.argc             = uwp_start_argc;
++   info.argv             = uwp_start_argv.data();
++   info.args             = NULL;
++   info.environ_get      = frontend_state_get_ptr()->current_frontend_ctx->environment_get;
++
++   if (!task_push_load_content_from_cli(NULL, NULL, &info,
++            CORE_TYPE_PLAIN, NULL, NULL))
++   {
++      RARCH_ERR("[UWP] Changing the game failed.\n");
++      CoreApplication::Exit();
++   }
++}
++
+ void App::OnSuspending(IInspectable const& sender, SuspendingEventArgs const& args)
+ {
+    /* This function will ensure that configs are saved in case the app
+@@ -825,7 +872,7 @@ void App::ParseProtocolArgs(IActivatedEventArgs const& args, int *argc, std::vec
+           * to launch a different game. */
+          if (arg.Name() == L"forceExit")
+             CoreApplication::Exit();
+-         else if (arg.Name() == L"cmd" && !m_initialized)
++         else if (arg.Name() == L"cmd")
+          {
+             std::wstring wsValue(arg.Value().c_str());
+             std::string strValue(wsValue.begin(), wsValue.end());
+@@ -846,7 +893,6 @@ void App::ParseProtocolArgs(IActivatedEventArgs const& args, int *argc, std::vec
+       }
+    }
+ 
+-   if (!m_initialized)
+    {
+       int i;
+       (*argc) = argvTmp->size();
+diff --git a/uwp/uwp_main.h b/uwp/uwp_main.h
+index 6745edb..697046d 100644
+--- a/uwp/uwp_main.h
++++ b/uwp/uwp_main.h
+@@ -53,6 +53,7 @@ namespace RetroArchUWP
+    private:
+       /* Application lifecycle event handlers. */
+       void Start();
++      void ChangeGame();
+       void OnActivated(winrt::Windows::ApplicationModel::Core::CoreApplicationView const& applicationView,
+                        winrt::Windows::ApplicationModel::Activation::IActivatedEventArgs const& args);
+       void OnSuspending(winrt::Windows::Foundation::IInspectable const& sender,
