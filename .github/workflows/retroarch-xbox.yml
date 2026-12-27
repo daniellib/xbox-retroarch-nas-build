@@ -12,7 +12,54 @@ env:
   CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 
 jobs:
+  # Newer Mega-CD and Saturn cores, from pinned upstream source. The Mega-CD one runs without a
+  # console system file, and the patched Saturn one streams discs instead of copying them first.
+  cores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Install the Windows cross-compiler
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+      - name: Mega-CD core
+        run: |
+          set -e
+          git clone -q https://github.com/Clownacy/clownmdemu-libretro clown
+          cd clown
+          git checkout -q a4e557c73258e890fd94542d88c6249d8d98ed75
+          git submodule update --init --recursive --depth 1
+          cmake -S . -B bw -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_BUILD_TYPE=Release -DUNITY_BUILD=ON -DCMAKE_SHARED_LINKER_FLAGS="-static -static-libgcc -s"
+          cmake --build bw -j4
+          mkdir -p ../out
+          cp bw/clownmdemu_libretro.dll ../out/
+      - name: Saturn core
+        run: |
+          set -e
+          git clone -q --branch master https://github.com/libretro/yabause yabause
+          cd yabause
+          git checkout -q 80f30ebb54f5799b5eab577cef4fffb94c9f5ece
+          git apply ../review/cores/yabause-stream.patch
+          cd yabause/src/libretro
+          make -j4 platform=win CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-gcc
+          x86_64-w64-mingw32-strip --strip-unneeded yabause_libretro.dll
+          cp yabause_libretro.dll ../../../../out/
+      - name: Check what they need
+        run: |
+          set -e
+          sha256sum out/*
+          for f in out/*.dll; do x86_64-w64-mingw32-objdump -p "$f" | grep "DLL Name" | sort -u; done
+          ! x86_64-w64-mingw32-objdump -p out/*.dll | grep "DLL Name" | grep -v -i "kernel32\|msvcrt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cores
+          path: out/*.dll
+          retention-days: 1
+          if-no-files-found: error
   build:
+    needs: cores
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -57,6 +104,11 @@ jobs:
             git apply "../review/patches/$p.patch"
             if ($LASTEXITCODE) { throw "Patch failed: $p" }
           }
+      - name: Fetch the newer cores
+        uses: actions/download-artifact@v4
+        with:
+          name: cores
+          path: newcores
       - name: Reuse exact installed release core and dependency binaries
         shell: pwsh
         working-directory: source
@@ -80,7 +132,10 @@ jobs:
           }
           Copy-Item exact-baseline/cores/*.dll "$target/cores"
           Get-ChildItem exact-baseline/cores -Filter '*.lck' | Copy-Item -Destination "$target/cores"
-          # No nightly core downloads: the existing ROM-to-core audit remains valid.
+          foreach ($n in 'clownmdemu_libretro.dll','yabause_libretro.dll') {
+            Copy-Item "../newcores/$n" "exact-baseline/cores/$n" -Force
+            Copy-Item "../newcores/$n" "$target/cores/$n" -Force
+          }
       - name: Write uwp_assets_init source files
         shell: pwsh
         working-directory: source
@@ -201,7 +256,7 @@ jobs:
           $path = 'pkg/msvc-uwp/RetroArch-msvcUWP/Package.appxmanifest'
           [xml]$m = Get-Content $path -Raw
           if ($m.Package.Identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $m.Package.Identity.Publisher -ne 'CN=libretro') { throw 'Unexpected upstream identity' }
-          $m.Package.Identity.Version = '1.22.2.5'
+          $m.Package.Identity.Version = '1.22.2.6'
           $m.Save((Join-Path $PWD $path))
           $key = Join-Path $PWD 'pkg/msvc-uwp/RetroArch-msvcUWP/RetroArch-msvcUWP_TemporaryKey.pfx'
           $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($key, '')
@@ -223,7 +278,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force ../artifact | Out-Null
-          $packages = @(Get-ChildItem pkg/msvc-uwp/AppPackages -Recurse -Filter 'RetroArch-msvcUWP_1.22.2.5_x64.appx')
+          $packages = @(Get-ChildItem pkg/msvc-uwp/AppPackages -Recurse -Filter 'RetroArch-msvcUWP_1.22.2.6_x64.appx')
           if ($packages.Count -ne 1) { throw "Expected one exact x64 package; found $($packages.Count)" }
           $package = $packages[0]
           "BUILT_APPX=$($package.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -233,7 +288,7 @@ jobs:
             $reader = [System.IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open())
             try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
             $identity = $manifest.Package.Identity
-            if ($identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $identity.Publisher -ne 'CN=libretro' -or $identity.Version -ne '1.22.2.5' -or $identity.ProcessorArchitecture -ne 'x64') { throw 'Output identity mismatch' }
+            if ($identity.Name -ne '1e4cf179-f3c2-404f-b9f3-cb2070a5aad8' -or $identity.Publisher -ne 'CN=libretro' -or $identity.Version -ne '1.22.2.6' -or $identity.ProcessorArchitecture -ne 'x64') { throw 'Output identity mismatch' }
             $baseline = Resolve-Path exact-baseline
             $files = @(Get-ChildItem exact-baseline -File -Filter '*.dll') + @(Get-ChildItem exact-baseline/cores -File -Filter '*.dll')
             foreach ($file in $files) {
@@ -247,7 +302,7 @@ jobs:
               try { $actual = [Convert]::ToHexString($sha.ComputeHash($stream)).ToLowerInvariant() } finally { $stream.Dispose(); $sha.Dispose() }
               if ($actual -ne (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) { throw "Changed baseline DLL: $name" }
             }
-            @{ sourceCommit='fac75f5d667f2a501c33b52c70e135d6395266dc'; packageVersion='1.22.2.5'; identityName=$identity.Name; publisher=$identity.Publisher; preservedDllCount=$files.Count; packageSha256=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); packageBytes=$package.Length; baselineSha256='0b327bf6cc4d0b18caa0a0fc2337c96b53920f46bbfd136920e1ed9e5656b00a'; signingCertificateSha256='881ef621c708e52248b21bc9fa1c4c1c0be603f3f13f0419b6aa6bf5295d1bb2'; nativeXboxSmokeTest='Required before accepting fix' } | ConvertTo-Json | Set-Content ../artifact/build-review.json
+            @{ sourceCommit='fac75f5d667f2a501c33b52c70e135d6395266dc'; packageVersion='1.22.2.6'; identityName=$identity.Name; publisher=$identity.Publisher; preservedDllCount=$files.Count; packageSha256=(Get-FileHash $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); packageBytes=$package.Length; baselineSha256='0b327bf6cc4d0b18caa0a0fc2337c96b53920f46bbfd136920e1ed9e5656b00a'; signingCertificateSha256='881ef621c708e52248b21bc9fa1c4c1c0be603f3f13f0419b6aa6bf5295d1bb2'; nativeXboxSmokeTest='Required before accepting fix' } | ConvertTo-Json | Set-Content ../artifact/build-review.json
           } finally { $zip.Dispose() }
       - name: Upload the package
         uses: actions/upload-artifact@v4
