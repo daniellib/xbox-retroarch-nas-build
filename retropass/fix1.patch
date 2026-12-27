@@ -1,0 +1,221 @@
+diff --git a/RetroPass/GameCollectionPage.xaml b/RetroPass/GameCollectionPage.xaml
+index 5af0461..3a75820 100644
+--- a/RetroPass/GameCollectionPage.xaml
++++ b/RetroPass/GameCollectionPage.xaml
+@@ -138,24 +138,24 @@
+         <StackPanel x:Name="FilterBar" Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="42,6,0,6" XYFocusKeyboardNavigation="Enabled">
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxKids" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ToggleButton x:Name="FilterKids" Content="Kids" Height="32" Padding="8,0,8,0" FontSize="13" Click="Filter_Click"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxBest" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ToggleButton x:Name="FilterBest" Content="Best games" Height="32" Padding="8,0,8,0" FontSize="13" Click="Filter_Click"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxLan" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ToggleButton x:Name="FilterLan" Content="LAN" Height="32" Padding="8,0,8,0" FontSize="13" Click="Filter_Click"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxConsole" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ComboBox x:Name="FilterConsole" Width="138" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxGenre" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ComboBox x:Name="FilterGenre" Width="128" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxPlayers" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ComboBox x:Name="FilterPlayers" Width="112" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxYears" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ComboBox x:Name="FilterYears" Width="98" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+-            <Border BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
++            <Border x:Name="BoxSort" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+                 <ComboBox x:Name="FilterSort" Width="118" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+diff --git a/RetroPass/GameCollectionPage.xaml.cs b/RetroPass/GameCollectionPage.xaml.cs
+index 40ce413..1cceb82 100644
+--- a/RetroPass/GameCollectionPage.xaml.cs
++++ b/RetroPass/GameCollectionPage.xaml.cs
+@@ -2,2 +2,3 @@
+ using System.Collections.Generic;
++using System.Diagnostics;
+ using System.Linq;
+@@ -155,3 +156,12 @@ namespace RetroPass
+ 
+-			BitmapImage thumb = game == null ? null : await game.GetImageThumbnailAsync();
++			//only the shape of the first picture is needed, so never wait long for it
++			BitmapImage thumb = null;
++			if (game != null)
++			{
++				var thumbTask = game.GetImageThumbnailAsync();
++				if (await System.Threading.Tasks.Task.WhenAny(thumbTask, System.Threading.Tasks.Task.Delay(1500)) == thumbTask && thumbTask.IsFaulted == false)
++				{
++					thumb = thumbTask.Result;
++				}
++			}
+ 			string layoutMode = ApplicationData.Current.LocalSettings.Values[App.SettingsCollectionPageLayout] as string;
+@@ -199,5 +209,5 @@ namespace RetroPass
+ 
+-		private void ShowFilter(FrameworkElement filter, bool visible)
++		private void ShowFilter(Border box, bool visible)
+ 		{
+-			(filter.Parent as Border).Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
++			box.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+ 		}
+@@ -214,3 +224,3 @@ namespace RetroPass
+ 
+-		private void FillFilter(ComboBox comboBox, string first, IEnumerable<string> values)
++		private void FillFilter(Border box, ComboBox comboBox, string first, IEnumerable<string> values)
+ 		{
+@@ -221,3 +231,3 @@ namespace RetroPass
+ 			//nothing to choose from
+-			ShowFilter(comboBox, list.Count > 2);
++			ShowFilter(box, list.Count > 2);
+ 		}
+@@ -231,12 +241,12 @@ namespace RetroPass
+ 			FilterKids.IsChecked = FilterBest.IsChecked = FilterLan.IsChecked = false;
+-			ShowFilter(FilterKids, tags.Contains(GameTags.Kids));
+-			ShowFilter(FilterBest, tags.Contains(GameTags.Best));
+-			ShowFilter(FilterLan, tags.Contains(GameTags.Lan));
++			ShowFilter(BoxKids, tags.Contains(GameTags.Kids));
++			ShowFilter(BoxBest, tags.Contains(GameTags.Best));
++			ShowFilter(BoxLan, tags.Contains(GameTags.Lan));
+ 
+-			FillFilter(FilterConsole, AllConsoles, playlist.PlaylistItems.Select(t => t.game.GamePlatform.Name).Distinct().OrderBy(t => t));
+-			FillFilter(FilterGenre, AllGenres, tags.Where(t => GameTags.IsGenre(t)));
+-			FillFilter(FilterPlayers, AnyPlayers, GameTags.Players.Where(t => tags.Contains(t)));
+-			ShowFilter(FilterPlayers, tags.Contains(GameTags.Players[0]));
+-			FillFilter(FilterYears, AnyYear, tags.Where(t => GameTags.IsDecade(t)));
+-			FillFilter(FilterSort, SortTitle, new[] { SortBest, SortNew, SortOld });
++			FillFilter(BoxConsole, FilterConsole, AllConsoles, playlist.PlaylistItems.Select(t => t.game.GamePlatform.Name).Distinct().OrderBy(t => t));
++			FillFilter(BoxGenre, FilterGenre, AllGenres, tags.Where(t => GameTags.IsGenre(t)));
++			FillFilter(BoxPlayers, FilterPlayers, AnyPlayers, GameTags.Players.Where(t => tags.Contains(t)));
++			ShowFilter(BoxPlayers, tags.Contains(GameTags.Players[0]));
++			FillFilter(BoxYears, FilterYears, AnyYear, tags.Where(t => GameTags.IsDecade(t)));
++			FillFilter(BoxSort, FilterSort, SortTitle, new[] { SortBest, SortNew, SortOld });
+ 
+@@ -396,3 +406,13 @@ namespace RetroPass
+ 				playlist = param.playlist;
+-				ResetFilters();
++				try
++				{
++					ResetFilters();
++				}
++				catch (Exception ex)
++				{
++					//a list without filters is better than no list
++					Trace.TraceError("GameCollectionPage: ResetFilters {0}", ex);
++					view = playlist;
++					updatingFilters = false;
++				}
+ 			}
+diff --git a/RetroPass/MainPage.xaml.cs b/RetroPass/MainPage.xaml.cs
+index 588389c..95b14b8 100644
+--- a/RetroPass/MainPage.xaml.cs
++++ b/RetroPass/MainPage.xaml.cs
+@@ -332,2 +332,7 @@ namespace RetroPass
+ 				button.GotFocus += Button_GotFocus;
++				if (i < tilesInRow)
++				{
++					//top menu is narrower than the tiles, so tell the right ones where up is
++					button.XYFocusUp = i == 0 ? Search : Settings;
++				}
+ 				row.Children.Add(button);
+diff --git a/RetroPass/Package.appxmanifest b/RetroPass/Package.appxmanifest
+index 1b0dc31..17420a7 100644
+--- a/RetroPass/Package.appxmanifest
++++ b/RetroPass/Package.appxmanifest
+@@ -6,3 +6,3 @@
+          IgnorableNamespaces="uap mp rescap">
+-  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.3.0" />
++  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.4.0" />
+   <mp:PhoneIdentity PhoneProductId="23dd9619-e5f5-42f7-858e-13d0fa3bd336" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+diff --git a/RetroPass/ThumbnailCache.cs b/RetroPass/ThumbnailCache.cs
+index f73a501..ceba9ad 100644
+--- a/RetroPass/ThumbnailCache.cs
++++ b/RetroPass/ThumbnailCache.cs
+@@ -103,7 +103,3 @@ namespace RetroPass
+ 		public async Task<BitmapImage> GetThumbnailAsync(StorageFile sourceFile)
+-		{		
+-			string root = Path.GetPathRoot(sourceFile.Path);
+-			string path = Path.GetRelativePath(root, sourceFile.Path);
+-			string destPath = "";
+-
++		{
+ 			while (numImagesProcessed > 5)
+@@ -118,2 +114,26 @@ namespace RetroPass
+ 
++			try
++			{
++				return await LoadThumbnailAsync(sourceFile);
++			}
++			catch (Exception e)
++			{
++				Trace.TraceError("ThumbnailCache: {0} {1}", sourceFile.Path, e.Message);
++				return null;
++			}
++			finally
++			{
++				lock (numTasks)
++				{
++					numImagesProcessed--;
++				}
++			}
++		}
++
++		private async Task<BitmapImage> LoadThumbnailAsync(StorageFile sourceFile)
++		{
++			string root = Path.GetPathRoot(sourceFile.Path);
++			string path = Path.GetRelativePath(root, sourceFile.Path);
++			string destPath = "";
++
+ 			string encodedName = Base64Encode(path) + ".jpg";
+@@ -132,7 +152,2 @@ namespace RetroPass
+ 			{
+-				lock (numTasks)
+-				{
+-					numImagesProcessed--;
+-				}
+-
+ 				return thumbnail;
+@@ -154,2 +169,4 @@ namespace RetroPass
+ 
++			try
++			{
+ 			// If thumbnail doesn't exists, create one
+@@ -175,6 +192,6 @@ namespace RetroPass
+ 			}
+-
+-			lock (lockWriteThumb)
++			}
++			finally
+ 			{
+-				if (writeThumb.Contains(encodedName))
++				lock (lockWriteThumb)
+ 				{
+@@ -186,7 +203,2 @@ namespace RetroPass
+ 
+-			lock (numTasks)
+-			{
+-				numImagesProcessed--;
+-			}
+-
+ 			return thumbnail;
+@@ -223,2 +235,4 @@ namespace RetroPass
+ 
++			try
++			{
+ 			using (IRandomAccessStream fileStream = await ((StorageFile)outputFile).OpenAsync(FileAccessMode.Read))
+@@ -238,6 +252,6 @@ namespace RetroPass
+ 			}
+-
+-			lock (lockWriteThumb)
++			}
++			finally
+ 			{
+-				if (writeThumb.Contains(fileName))
++				lock (lockWriteThumb)
+ 				{
