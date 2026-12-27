@@ -1,0 +1,41 @@
+--- a/uwp/uwp_main.cpp
++++ b/uwp/uwp_main.cpp
+@@ -369,6 +369,30 @@
+    }
+ }
+ 
++/* A core that can't read a network path is given a temporary copy of the
++ * game in LocalState\VFSCACHE. wWinMain clears that folder at every start.
++ * Clear it on the way out too, so no game stays behind on the console. */
++static void uwp_clear_vfs_cache(void)
++{
++   WIN32_FIND_DATAW fd;
++   std::wstring dir = std::wstring(
++         ApplicationData::Current().LocalFolder().Path().c_str())
++         + L"\\VFSCACHE\\";
++   HANDLE find      = FindFirstFileExW((dir + L"*").c_str(),
++         FindExInfoBasic, &fd, FindExSearchNameMatch, NULL, 0);
++
++   if (find == INVALID_HANDLE_VALUE)
++      return;
++
++   do
++   {
++      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
++         DeleteFileW((dir + fd.cFileName).c_str());
++   } while (FindNextFileW(find, &fd));
++
++   FindClose(find);
++}
++
+ /* Required for IFrameworkView.
+  * Terminate events do not cause Uninitialize to be called.
+  * It will be called if your IFrameworkView
+@@ -376,6 +400,7 @@
+ void App::Uninitialize()
+ {
+    main_exit(NULL);
++   uwp_clear_vfs_cache();
+ 
+    /* If this instance of RetroArch was started from another app/frontend
+     * and the frontend passed "launchOnExit" parameter:
