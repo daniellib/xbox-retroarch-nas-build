@@ -1,0 +1,38 @@
+name: RetroPass no-USB build
+# RetroPass (GPLv2) plus a small patch: lists in app storage, games on smb://. The readable patch is in the artifact.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      PATCH: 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
+    steps:
+      - uses: microsoft/setup-msbuild@v2
+      - name: Get source and patch it
+        run: |
+          git config --global core.autocrlf false
+          git clone https://github.com/retropassdev/RetroPass src
+          cd src
+          git checkout 65fa22fadc3c88bf8353d093c6fa9b3fa3d92f83
+          $in = New-Object IO.MemoryStream(,[Convert]::FromBase64String($env:PATCH))
+          $gz = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
+          $out = [IO.File]::Create("$pwd\nousb.patch"); $gz.CopyTo($out); $out.Close()
+          git apply --stat --apply nousb.patch
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Build
+        run: |
+          cd src
+          $c = New-SelfSignedCertificate -Type Custom -Subject 'CN=RetroPass' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(20) -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
+          msbuild RetroPass.sln /restore /m /v:m /p:Platform=x64 /p:Configuration=Release /p:UapAppxPackageBuildMode=SideLoadOnly /p:AppxBundle=Never /p:PackageCertificateThumbprint=$($c.Thumbprint) /p:AppxPackageTestDir="$pwd\pkg\"
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item nousb.patch, LICENSE.txt pkg
+          Remove-Item -Recurse -Force pkg\Dependencies\arm*, pkg\Dependencies\x86, pkg\Dependencies\Win32 -ErrorAction SilentlyContinue
+          Get-ChildItem -Recurse -File pkg | Get-FileHash | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retropass-nousb
+          path: src/pkg
+          retention-days: 7
+          if-no-files-found: error
