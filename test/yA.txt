@@ -1,0 +1,45 @@
+@@@ yabause/src/sh2int.c
+@ 154 153
+   else if ((addr & 0xC0000000) == 0xC0000000)
+      return T2ReadWord(sh->DataArray, addr & 0xFFF); // a program kept in the cache (Mr. Bones)
+@@@ yabause/src/libretro/libretro.c
+@ 214 213
+/* Virtual On waits for Start on both controllers when two are plugged in, so
+   one player alone could never begin. In that game controller 2 is plugged in
+   at the moment it is first used. */
+static int pad2_wait = -1;
+static int pad2_type;
+
+static void PERLIBRETROCheckPad2(void)
+{
+   unsigned id;
+
+   if (pad2_wait < 0)
+   {
+      pad2_wait = 0;
+      if (!cdip || !strstr(cdip->itemnum, "81042") || pad_type[1] != RETRO_DEVICE_JOYPAD)
+         return;
+      pad2_wait = 1;
+      pad2_type = pad_type[1];
+      pad_type[1] = RETRO_DEVICE_NONE;
+      PERLIBRETROInit();
+   }
+   else if (pad2_wait > 0)
+   {
+      libretro_input_bitmask[1] = -1;
+      for (id = 0; id < 16; id++)
+         if (input_state_cb_wrapper(1, RETRO_DEVICE_JOYPAD, 0, id))
+         {
+            pad2_wait = 0;
+            pad_type[1] = pad2_type;
+            PERLIBRETROInit();
+            break;
+         }
+   }
+}
+
+@ 219 218
+   PERLIBRETROCheckPad2();
+@ 1033 1032
+   pad2_wait = -1;
+
