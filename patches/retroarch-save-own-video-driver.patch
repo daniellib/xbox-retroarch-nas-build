@@ -1,0 +1,27 @@
+--- a/configuration.c
++++ b/configuration.c
+@@ -51,6 +51,7 @@
+ #include "audio/audio_driver.h"
+ #include "record/record_driver.h"
+ #include "gfx/gfx_animation.h"
++#include "gfx/video_driver.h"
+ 
+ #include "tasks/task_content.h"
+ #include "tasks/tasks_internal.h"
+@@ -8628,6 +8629,16 @@
+       }
+    }
+ 
++   /* A core that needs another video driver borrows it only while it runs,
++    * so keep the user's own choice in the file. On Xbox the config is saved
++    * every time the app goes to the background, and with the borrowed "gl"
++    * left in it most software-rendered cores crashed on their next start. */
++   {
++      video_driver_state_t *video_st = video_state_get_ptr();
++      if (video_st->cached_driver_id[0])
++         config_set_string(conf, "video_driver", video_st->cached_driver_id);
++   }
++
+    /* Float settings  */
+    if (float_settings && (float_settings_size > 0))
+    {
