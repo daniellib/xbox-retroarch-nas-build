@@ -1,0 +1,21 @@
+@@@ yabause/src/sh2core.c
+@ 290 289
+static u32 sh2_slice = 0;
+
+/* The two processors take turns. When one signals the other, its turn ends
+   there, so that the other one sees the signal at once. Otherwise a second
+   signal a few instructions later would be lost (Mr. Bones). */
+static void SH2EndSlice(SH2_struct *context)
+{
+   if (context && context->cycles < sh2_slice)
+      context->cycles = sh2_slice;
+}
+
+@ 292 291
+   sh2_slice = cycles;
+@ 2826 2825
+
+   SH2EndSlice(sh);
+@ 2841 2840
+
+   SH2EndSlice(sh);
