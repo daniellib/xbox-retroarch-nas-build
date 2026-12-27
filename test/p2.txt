@@ -1,0 +1,95 @@
+@@@ common/core/source/bus-sub-m68k.c
+@ 70 69
+#ifdef MCD_TRACE
+	Trace_Irq((int)level, clownmdemu->state.mega_cd.irq.enabled[level - 1]);
+#endif
+@ 115 114
+	else if (cdc->toc_delay != 0)
+	{
+		state = 0x20;
+		drive_state = 9;
+	}
+@ 127 127
+		state = cdda->paused || cdc->data_paused ? 5 : 0;
+@ 148 148
+	table[0x0] = (cc_u16f)state << 8 | (cdc->cdc_reading ? 1 : cdc->data_paused ? 5 : 0);
+@ 169 168
+	if (clownmdemu->mega_cd.cdc.toc_delay != 0)
+		--clownmdemu->mega_cd.cdc.toc_delay;
+
+@ 206 205
+	clownmdemu->mega_cd.cdc.data_paused = cc_false;
+@ 247 246
+			clownmdemu->mega_cd.cdc.data_paused = cc_false;
+@ 272 271
+			clownmdemu->mega_cd.cdc.data_paused = cc_true;
+@ 291 290
+
+			/* Reading the table of contents takes a moment, and some games insist on seeing that happen. */
+			CDC_Stop(&clownmdemu->mega_cd.cdc);
+			CDDA_SetPlaying(&clownmdemu->mega_cd.cdda, cc_false);
+			CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_false);
+			clownmdemu->mega_cd.cdc.data_paused = cc_false;
+			clownmdemu->mega_cd.cdc.toc_delay = 30;
+			UpdateCDStatus(clownmdemu);
+@ 338 337
+			clownmdemu->mega_cd.cdc.data_paused = cc_true;
+@@@ common/core/source/cdc.c
+@ 107 106
+	state->toc_delay = 0;
+	state->data_paused = cc_false;
+@ 118 117
+	state->data_paused = cc_false;
+@@@ common/core/source/cdc.h
+@ 30 30
+	cc_u8l start_delay, toc_delay;
+	cc_bool data_paused;
+@@@ common/core/source/trace.c
+@ 5 4
+#include <stdlib.h>
+@ 12 11
+static unsigned long raised[8], missed[8];
+void Trace_Irq(int level, int on) { ++(on ? raised : missed)[level]; }
+@ 68 67
+	LogMessage("irq raised 1-6: %lu %lu %lu %lu %lu %lu missed: %lu %lu %lu %lu %lu %lu vint=%d display=%d", raised[1], raised[2], raised[3], raised[4], raised[5], raised[6], missed[1], missed[2], missed[3], missed[4], missed[5], missed[6], c->vdp.state.v_int_enabled, c->vdp.state.display_enabled);
+	LogMessage("vectors: main L6 %04lX%04lX L4 %04lX%04lX sub L2 %04lX%04lX U1 %04lX%04lX U2 %04lX%04lX", Word(c, 0, 0xFFFD08), Word(c, 0, 0xFFFD0A), Word(c, 0, 0xFFFD0E), Word(c, 0, 0xFFFD10), Word(c, 1, 0x5F7E), Word(c, 1, 0x5F80), Word(c, 1, 0x5F30), Word(c, 1, 0x5F32), Word(c, 1, 0x5F36), Word(c, 1, 0x5F38));
+	{
+		const char *e = getenv("MCD_DIS");
+		while (e && *e)
+		{
+			char *q; const int who = *e++ == 's'; const unsigned long from = strtoul(e, &q, 16), n = strtoul(*q == '-' ? q + 1 : q, &q, 16);
+			LogMessage("---- %s %lX", who ? "SUB" : "MAIN", from); Dis(c, who, from, (int)n);
+			e = *q == ',' ? q + 1 : NULL;
+		}
+	}
+@@@ common/core/source/trace.h
+@ 6 5
+void Trace_Irq(int level, int on);
+@@@ common/core/libraries/clown68000/source/interpreter/clown68000.c
+@ 306 305
+
+#ifdef MCD_TRACE
+	if (vector_offset < 24)
+	{
+		static int total;
+		if (++total <= 40)
+			Clown68000_PrintError("EXCEPTION %u at 0x%lX a7=%lX", (unsigned int)vector_offset, (unsigned long)state->program_counter, (unsigned long)state->address_registers[7]);
+	}
+#endif
+@@@ ../test/coretest.c
+@ 31 30
+static struct retro_memory_descriptor mem[16]; static unsigned nmem; static unsigned long lines;
+@ 34 34
+	static char old[2048]; static unsigned long same; char b[2048]; va_list a; if (++lines > 60000) return;
+@ 36 35
+	if (!strcmp(b, old)) { same++; lines--; return; }
+	if (same) { fprintf(lg, "(and %lu more)\n", same); same = 0; }
+	strcpy(old, b);
+@ 67 67
+	case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL: return true;
+	case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: { const struct retro_memory_map *m = d; for (nmem = 0; nmem < 16 && nmem < m->num_descriptors; nmem++) mem[nmem] = m->descriptors[nmem]; return true; }
+@ 151 151
+	for (unsigned i = 0; i < nmem; i++) if (mem[i].ptr && mem[i].len && mem[i].addrspace) {
+		snprintf(tmp, sizeof tmp, "%s.%s", argv[3], mem[i].addrspace); FILE *f = fopen(tmp, "wb"); if (f) { fwrite(mem[i].ptr, 1, mem[i].len, f); fclose(f); }
+	}
+	lines = 0; retro_unload_game(); retro_deinit(); fclose(lg); return 0;
