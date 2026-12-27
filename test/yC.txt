@@ -1,0 +1,79 @@
+@@@ yabause/src/m68kmusashi.c
+@ 37 36
+/* The levels that ask for an interrupt, one bit each. The sound chip holds its
+   line until every cause has been dealt with, so a request must not get lost
+   because another one comes in before it is taken. Virtua Fighter 2, Fighters
+   Megamix and DecAthlete had no sound at all because of that. */
+static unsigned int irq_levels;
+
+static unsigned int M68KTopLevel(void) {
+   unsigned int i;
+   for (i = 7; i > 0; i--)
+      if (irq_levels & (1u << i))
+         break;
+   return i;
+}
+
+unsigned int M68KIRQTaken(unsigned int level) {
+   irq_levels &= ~(1u << level);
+   return M68KTopLevel();
+}
+
+/* The program has dealt with something: what is left */
+void M68KIRQLeft(unsigned int levels, unsigned int keep) {
+   irq_levels = (levels | (irq_levels & keep)) & 0xFE;
+   CPU_INT_LEVEL = M68KTopLevel() << 8;
+}
+
+@ 50 49
+   irq_levels = 0;
+   CPU_INT_LEVEL = 0;
+@ 54 53
+   if (irq_levels)
+      m68k_set_irq(M68KTopLevel());
+@ 112 113
+   if (level > 0) {
+      irq_levels |= 1u << level;
+      m68k_set_irq(M68KTopLevel());
+   }
+@@@ yabause/src/scsp.c
+@ 1735 1734
+/* The sound program has dealt with one cause. The line stays up for the other
+   ones, for instance when two timers of the same level ran out together. */
+static void
+scsp_sound_irq_left (void)
+{
+#ifdef HAVE_MUSASHI
+  extern void M68KIRQLeft (unsigned int levels, unsigned int keep);
+  u32 i, pend = scsp.scipd & scsp.scieb, levels = 0, keep = 0;
+
+  for (i = 0; i < 11; i++)
+    if (pend & (1 << i))
+      {
+        u32 id = i > 7 ? 0x80 : 1 << i;
+        u32 bit = 1 << (((scsp.scilv0 & id) ? 1 : 0) |
+                        ((scsp.scilv1 & id) ? 2 : 0) |
+                        ((scsp.scilv2 & id) ? 4 : 0));
+
+        /* MIDI input goes away by reading it, so don't ask again for that */
+        if (i == 3)
+          keep |= bit;
+        else
+          levels |= bit;
+      }
+  M68KIRQLeft (levels, keep);
+#endif
+}
+
+@ 2618 2617
+      scsp_sound_irq_left ();
+@ 2622 2621
+      scsp_sound_irq_left ();
+@ 2755 2754
+      scsp_sound_irq_left ();
+@@@ yabause/src/musashi/m68kcpu.h
+@ 1890 1889
+uint M68KIRQTaken(uint level);
+@ 1956 1957
+	/* This request has been taken, others may still be waiting */
+	CPU_INT_LEVEL = M68KIRQTaken(int_level) << 8;
