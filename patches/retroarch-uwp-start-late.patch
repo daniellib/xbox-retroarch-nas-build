@@ -1,0 +1,153 @@
+diff --git a/tasks/task_content.c b/tasks/task_content.c
+index 0964e71..59e0744 100644
+--- a/tasks/task_content.c
++++ b/tasks/task_content.c
+@@ -1380,14 +1380,17 @@ static void content_file_apply_overrides(
+  * Keep memory bounded and reject partial reads, writes and failed closes. */
+ static bool content_file_copy_vfs_to_cache(const char *src, const char *dst)
+ {
+-   char buffer[64 * 1024];
++   /* Large reads: 64 KiB at a time is about 40 MB/s, less than half of
++    * what the network can do. */
++   const int64_t buffer_size = 4 * 1024 * 1024;
++   char *buffer              = (char*)malloc((size_t)buffer_size);
+    int64_t remaining, requested, received;
+    bool success = false;
+    RFILE *input = filestream_open(src, RETRO_VFS_FILE_ACCESS_READ,
+          RETRO_VFS_FILE_ACCESS_HINT_NONE);
+    RFILE *output = NULL;
+ 
+-   if (!input)
++   if (!input || !buffer)
+       goto cleanup;
+    if ((remaining = filestream_get_size(input)) < 0)
+       goto cleanup;
+@@ -1398,8 +1401,7 @@ static bool content_file_copy_vfs_to_cache(const char *src, const char *dst)
+ 
+    while (remaining > 0)
+    {
+-      requested = remaining < (int64_t)sizeof(buffer)
+-            ? remaining : (int64_t)sizeof(buffer);
++      requested = remaining < buffer_size ? remaining : buffer_size;
+       received = filestream_read(input, buffer, requested);
+       if (received <= 0 || received > requested
+             || filestream_write(output, buffer, received) != received)
+@@ -1417,6 +1419,7 @@ cleanup:
+       success = false;
+    if (!success && output)
+       filestream_delete(dst);
++   free(buffer);
+    return success;
+ }
+ #endif
+diff --git a/uwp/uwp_main.cpp b/uwp/uwp_main.cpp
+index f41bac3..6f9f0cc 100644
+--- a/uwp/uwp_main.cpp
++++ b/uwp/uwp_main.cpp
+@@ -335,10 +335,21 @@ void App::Load(hstring const& entryPoint)
+    m_packageInstallingToken = catalog.PackageInstalling({ this, &App::OnPackageInstalling });
+ }
+ 
++/* What OnActivated was asked to start. Start() does it, once the app is up:
++ * the Xbox closes an app that takes too long to get through OnActivated, and
++ * a big disc that has to be copied first can take longer than that. */
++static bool uwp_start_pending = false;
++static int uwp_start_argc     = 0;
++static std::vector<char*> uwp_start_argv;
++static std::vector<std::string> uwp_start_args;
++
+ /* This method is called after the window becomes active. */
+ void App::Run()
+ {
+    bool x = false;
++   if (uwp_start_pending)
++      Start();
++
+    if (!m_initialized)
+    {
+       RARCH_WARN("[UWP] Initialization failed, so not running.\n");
+@@ -432,20 +443,40 @@ void App::Uninitialize()
+ 
+ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEventArgs const& args)
+ {
+-   int ret;
+    int argc = 0;
+    std::vector<char*> argv;
+    /* using std::string as temp buf instead of char* array
+     * to avoid manual char allocations */
+    std::vector<std::string> argvTmp;
+-   ParseProtocolArgs(args, &argc, &argv, &argvTmp);
+ 
+    /* Start only if not already initialized.
+     * If there is a game in progress, just return */
+-   if (m_initialized)
++   if (m_initialized || uwp_start_pending)
++   {
++      ParseProtocolArgs(args, &argc, &argv, &argvTmp);
+       return;
++   }
++
++   ParseProtocolArgs(args, &uwp_start_argc, &uwp_start_argv, &uwp_start_args);
++   uwp_start_pending = true;
++
++   /* Run() won't start until the CoreWindow is activated. */
++   CoreWindow::GetForCurrentThread().Activate();
++}
++
++void App::Start()
++{
++   int i, ret;
++
++   /* Let the window come up before the (possibly long) start */
++   for (i = 0; i < 20; i++)
++   {
++      CoreWindow::GetForCurrentThread().Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
++      retro_sleep(10);
++   }
++   uwp_start_pending = false;
+ 
+-   if ((ret = rarch_main(argc, argv.data(), NULL)) != 0)
++   if ((ret = rarch_main(uwp_start_argc, uwp_start_argv.data(), NULL)) != 0)
+    {
+       RARCH_ERR("[UWP] Init failed.\n");
+       CoreApplication::Exit();
+@@ -491,9 +522,6 @@ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEven
+       if (reset) /* Restart driver */
+          command_event(CMD_EVENT_REINIT, NULL);
+    }
+-
+-   /* Run() won't start until the CoreWindow is activated. */
+-   CoreWindow::GetForCurrentThread().Activate();
+ }
+ 
+ void App::OnSuspending(IInspectable const& sender, SuspendingEventArgs const& args)
+@@ -585,7 +613,7 @@ void App::OnVisibilityChanged(CoreWindow const& sender, VisibilityChangedEventAr
+ void App::OnWindowActivated(CoreWindow const& sender, WindowActivatedEventArgs const& args)
+ {
+    m_windowFocused = args.WindowActivationState() != CoreWindowActivationState::Deactivated;
+-   if (!m_windowFocused)
++   if (!m_windowFocused && m_initialized)
+    {
+       /* When deactivating the window, send key up events for anything still held down */
+       for (const rarch_key_map& it : rarch_key_map_uwp)
+@@ -601,6 +629,8 @@ void App::OnAcceleratorKey(CoreDispatcher const& sender, AcceleratorKeyEventArgs
+    if (args.EventType() != CoreAcceleratorKeyEventType::KeyDown && args.EventType() != CoreAcceleratorKeyEventType::KeyUp &&
+        args.EventType() != CoreAcceleratorKeyEventType::SystemKeyDown && args.EventType() != CoreAcceleratorKeyEventType::SystemKeyUp)
+       return;
++   if (!m_initialized)
++      return;
+ 
+    /* Unlike CoreWindow::KeyDown/KeyUp events, this callback gets called for all keys including
+     * F10, Alt and any keys pressed in addition to while Alt is being held down. */
+diff --git a/uwp/uwp_main.h b/uwp/uwp_main.h
+index 5459d66..6745edb 100644
+--- a/uwp/uwp_main.h
++++ b/uwp/uwp_main.h
+@@ -52,6 +52,7 @@ namespace RetroArchUWP
+ 
+    private:
+       /* Application lifecycle event handlers. */
++      void Start();
+       void OnActivated(winrt::Windows::ApplicationModel::Core::CoreApplicationView const& applicationView,
+                        winrt::Windows::ApplicationModel::Activation::IActivatedEventArgs const& args);
+       void OnSuspending(winrt::Windows::Foundation::IInspectable const& sender,
