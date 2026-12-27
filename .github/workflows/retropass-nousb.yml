@@ -25,6 +25,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $m = New-Object IO.MemoryStream(,[Convert]::FromBase64String($env:PATCH2)); $g = New-Object IO.Compression.GZipStream($m, [IO.Compression.CompressionMode]::Decompress); $o = [IO.File]::Create("$pwd\menu.patch"); $g.CopyTo($o); $o.Close(); git apply --stat --apply menu.patch; if ($LASTEXITCODE) { exit 1 }
           $m = New-Object IO.MemoryStream(,[Convert]::FromBase64String($env:PATCH3)); $g = New-Object IO.Compression.GZipStream($m, [IO.Compression.CompressionMode]::Decompress); $o = [IO.File]::Create("$pwd\lan.patch"); $g.CopyTo($o); $o.Close(); git apply --stat --apply lan.patch; if ($LASTEXITCODE) { exit 1 }
+          git clone -q --depth 1 https://github.com/daniellib/xbox-retroarch-nas-build own; foreach ($p in Get-ChildItem own/retropass/*.patch | Sort-Object Name) { git apply --stat --apply $p.FullName; if ($LASTEXITCODE) { exit 1 } }
       - name: Build
         run: |
           cd src
@@ -34,6 +35,7 @@ jobs:
           Copy-Item nousb.patch, LICENSE.txt pkg
           Copy-Item menu.patch pkg
           Copy-Item lan.patch pkg
+          Copy-Item own/retropass/*.patch pkg
           Remove-Item -Recurse -Force pkg\Dependencies\arm*, pkg\Dependencies\x86, pkg\Dependencies\Win32 -ErrorAction SilentlyContinue
           Get-ChildItem -Recurse -File pkg | Get-FileHash | Format-List
       - uses: actions/upload-artifact@v4
