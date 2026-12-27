@@ -1,0 +1,102 @@
+@@@ common/core/source/bus-main-m68k.c
+@ 682 684
+							/* On real hardware, bus requests do not complete if a reset is being held. */
+							/* http://gendev.spritesmind.net/forum/viewtopic.php?f=2&t=2195 */
+							const cc_bool z80_bus_obtained = clownmdemu->state.z80.bus_requested && !clownmdemu->state.z80.reset_held;
+
+							if (clownmdemu->state.z80.reset_held)
+								LOG_MAIN_CPU_BUS_ERROR_0("Z80 bus request will never end as long as the reset is asserted");
+@@@ common/core/source/bus-sub-m68k.c
+@ 107 107
+	const cc_bool reading = cdc->cdc_reading || cdc->end_delay != 0;
+@ 140 140
+		state = cdda->paused || cdc->data_paused ? 5 : 0;
+@ 161 161
+	/* The lower half is about data: 8 is seeking, 1 is reading, 5 is paused. */
+	table[0x0] = (cc_u16f)state << 8 | (reading ? cdc->start_delay != 0 ? 8 : 1 : cdc->data_paused ? 5 : 0);
+@ 226 226
+	clownmdemu->mega_cd.cdc.data_paused = cc_false;
+@ 270 270
+			clownmdemu->mega_cd.cdc.data_paused = cc_false;
+@ 297 297
+			clownmdemu->mega_cd.cdc.data_paused = cc_true;
+
+			/* It is one and the same drive: music stops too (Earthworm Jim waits for that). */
+			clownmdemu->mega_cd.cdc.seek_delay = 0;
+			if (clownmdemu->mega_cd.cdda.state.playing)
+				CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_true);
+@ 322 322
+			clownmdemu->mega_cd.cdc.data_paused = cc_false;
+@ 372 372
+			clownmdemu->mega_cd.cdc.data_paused = cc_true;
+@@@ common/core/source/cdc.c
+@ 62 61
+	if (state->end_delay != 0)
+		--state->end_delay;
+
+@ 94 93
+		/* The drive is seen to be reading for a moment longer, while the last sectors are being collected. */
+@ 95 95
+		state->end_delay = 4;
+@ 113 113
+	state->end_delay = 0;
+	state->data_paused = cc_false;
+@ 123 123
+		state->start_delay = 3;
+@ 125 125
+	state->end_delay = 0;
+	state->data_paused = cc_false;
+@ 131 130
+	state->end_delay = 0;
+@@@ common/core/source/cdc.h
+@ 30 31
+	cc_u8l start_delay, end_delay, toc_delay, seek_delay;
+	cc_bool data_paused;
+@@@ common/core/source/mega-cd-boot-rom.c
+@ 107 108
+	0x6000, 0x1D64, 0x6000, 0x1D82,
+	0x6000, 0x1D88, 0x6000, 0x1D62,
+@ 402 402
+	0x4E71, 0x4E71, 0x4BF9, 0xFFFF,
+@ 404 405
+	0x610E, 0x544E, 0x610A, 0x4E71,
+	0x4E71, 0x4CDF, 0x0003, 0x4E75,
+@@@ ../test/coretest.c
+@ 121 120
+#ifdef _WIN32
+/* If the core never comes back, write down where it is and give up. <core>.map is the output of nm -n. */
+static HANDLE mainth; static LIB corelib; static struct { unsigned long long a; char n[48]; } *sym; static int nsym; static long long symoff;
+static void loadmap(const char *core) {
+	char b[1100]; snprintf(b, sizeof b, "%s.map", core); FILE *f = fopen(b, "r"); if (!f) return; sym = calloc(20000, sizeof *sym);
+	while (nsym < 20000 && fgets(b, sizeof b, f)) { char t; if (sscanf(b, "%llx %c %47s", &sym[nsym].a, &t, sym[nsym].n) == 3 && (t == 't' || t == 'T')) { if (!strcmp(sym[nsym].n, "retro_run")) symoff = (long long)(uintptr_t)SYM(corelib, "retro_run") - (long long)sym[nsym].a; nsym++; } }
+	fclose(f);
+}
+static const char *where(unsigned long long a) {
+	static char b[8][80]; static int k; char *o = b[k = (k + 1) & 7]; int lo = 0, hi = nsym - 1; long long v = (long long)a - symoff;
+	if (!nsym || v < (long long)sym[0].a || v > (long long)sym[nsym - 1].a + 4096) return NULL;
+	while (lo < hi) { int m = (lo + hi + 1) / 2; if ((long long)sym[m].a <= v) lo = m; else hi = m - 1; }
+	snprintf(o, 80, "%s+%llX", sym[lo].n, v - (long long)sym[lo].a); return o;
+}
+static DWORD WINAPI dog(void *u) {
+	unsigned long last = ~0ul; int stuck = 0, k; (void)u;
+	for (;;) {
+		Sleep(1000); if (frame != last) { last = frame; stuck = 0; continue; } if (++stuck < 15) continue;
+		lines = 0; logf_(3, "HUNG at frame %lu", frame);
+		for (k = 0; k < 24; k++) {
+			CONTEXT c; char t[700]; const char *n; int j, got = 0; unsigned long long st[256]; SIZE_T rd = 0; memset(&c, 0, sizeof c); c.ContextFlags = CONTEXT_FULL;
+			SuspendThread(mainth); GetThreadContext(mainth, &c); ReadProcessMemory(GetCurrentProcess(), (void*)c.Rsp, st, sizeof st, &rd); ResumeThread(mainth);
+			n = where(c.Rip); snprintf(t, sizeof t, "at %s", n ? n : "elsewhere");
+			for (j = 0; j < (int)(rd / 8) && got < 6; j++) if ((n = where(st[j]))) { got++; snprintf(t + strlen(t), sizeof t - strlen(t), " < %s", n); }
+			logf_(3, "%s", t); Sleep(7);
+		}
+		{ void (*rep)(void) = (void (*)(void))SYM(corelib, "retro_trace_report"); if (rep) rep(); }
+		fprintf(lg, "END HUNG frame=%lu\n", frame); fflush(lg); _exit(9);
+	}
+}
+#endif
+@ 136 135
+#ifdef _WIN32
+	corelib = l; loadmap(argv[1]); DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mainth, 0, FALSE, DUPLICATE_SAME_ACCESS); CreateThread(NULL, 0, dog, NULL, 0, NULL);
+#endif
+@ 159 158
+	{ void (*rep)(void) = (void (*)(void))SYM(l, "retro_trace_report"); if (rep) rep(); }
