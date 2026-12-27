@@ -23,4 +23,5 @@ x86_64-w64-mingw32-nm -n yabause_libretro.dll > ../../../../out/yab_trace.dll.ma
 x86_64-w64-mingw32-strip --strip-unneeded yabause_libretro.dll
 cp yabause_libretro.dll ../../../../out/yab_trace.dll
 cd ../../../..
+bash -e test/asan.sh
 sha256sum out/* test/*
