@@ -1,0 +1,27 @@
+diff --git a/RetroPass/GameCollectionPage.xaml b/RetroPass/GameCollectionPage.xaml
+index 3a75820..43e4a14 100644
+--- a/RetroPass/GameCollectionPage.xaml
++++ b/RetroPass/GameCollectionPage.xaml
+@@ -148,3 +148,3 @@
+             <Border x:Name="BoxConsole" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+-                <ComboBox x:Name="FilterConsole" Width="138" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
++                <ComboBox x:Name="FilterConsole" Width="142" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+@@ -154,6 +154,6 @@
+             <Border x:Name="BoxPlayers" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+-                <ComboBox x:Name="FilterPlayers" Width="112" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
++                <ComboBox x:Name="FilterPlayers" Width="126" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+             <Border x:Name="BoxYears" BorderThickness="2" BorderBrush="Transparent" CornerRadius="4" Padding="1" GotFocus="Filter_GotFocus" LostFocus="Filter_LostFocus">
+-                <ComboBox x:Name="FilterYears" Width="98" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
++                <ComboBox x:Name="FilterYears" Width="110" Height="32" FontSize="13" SelectionChanged="Filter_SelectionChanged"/>
+             </Border>
+diff --git a/RetroPass/Package.appxmanifest b/RetroPass/Package.appxmanifest
+index 7e27f5e..24ed56f 100644
+--- a/RetroPass/Package.appxmanifest
++++ b/RetroPass/Package.appxmanifest
+@@ -6,3 +6,3 @@
+          IgnorableNamespaces="uap mp rescap">
+-  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.5.0" />
++  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.6.0" />
+   <mp:PhoneIdentity PhoneProductId="23dd9619-e5f5-42f7-858e-13d0fa3bd336" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
