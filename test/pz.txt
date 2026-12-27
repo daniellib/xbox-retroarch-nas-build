@@ -1,0 +1,24 @@
+@@@ ../test/coretest.c
+@ 27 27
+static unsigned pressed, pressed2;     /* joypad masks, players 1 and 2 */
+@ 96 98
+	(void)ix; if (p > 1 || (dev & 255) != RETRO_DEVICE_JOYPAD) return 0;
+	unsigned m = p ? pressed2 : pressed;
+	if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)m;
+	return m >> id & 1;
+}
+/* press=SECOND:BUTTON[:2],... holds a button for 8 frames, on pad 2 with :2 */
+static struct { double t; int id, pad; } prs[256]; static int nprs;
+static void presses(const char *p) {
+	static const char *nm[] = { "b","y","select","start","up","down","left","right","a","x","l","r","l2","r2" };
+	while (*p && nprs < 256) {
+		char *e; prs[nprs].t = strtod(p, &e); if (*e != ':') break; p = e + 1;
+		size_t n = strcspn(p, ":,"); prs[nprs].id = -1; for (int i = 0; i < 14; i++) if (strlen(nm[i]) == n && !strncmp(nm[i], p, n)) prs[nprs].id = i;
+		p += n; prs[nprs].pad = 0; if (*p == ':') { prs[nprs].pad = p[1] == '2'; p += 2; }
+		if (prs[nprs].id >= 0) nprs++; if (*p == ',') p++; else break;
+	}
+@ 159 158
+		if (!strncmp(argv[i], "press=", 6)) { presses(argv[i] + 6); continue; }
+@ 184 184
+		pressed2 = 0; pressed = 0; for (int i = 0; i < nprs; i++) if (frame >= prs[i].t * 60 && frame < prs[i].t * 60 + 8) { if (prs[i].pad) pressed2 |= 1u << prs[i].id; else pressed |= 1u << prs[i].id; }
+		for (int i = 0; i < ns; i++) if (frame >= starts[i] * 60 && frame < starts[i] * 60 + 8) pressed |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
