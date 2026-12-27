@@ -1,0 +1,20 @@
+diff --git a/RetroPass/GameDetailsPage.xaml.cs b/RetroPass/GameDetailsPage.xaml.cs
+index f792582..e504ef7 100644
+--- a/RetroPass/GameDetailsPage.xaml.cs
++++ b/RetroPass/GameDetailsPage.xaml.cs
+@@ -328,4 +328,4 @@ namespace RetroPass
+ 			}
+-			//apps on Xbox can only be reached on ports above 57343, RetroArch default is lower
+-			await StartContent(playlistItem, " " + args + " --port 60055");
++			//apps on Xbox are not allowed to use ports 57344 and up, Microsoft says to stay in 1025-49151
++			await StartContent(playlistItem, " " + args + " --port 45435");
+ 			Hide();
+diff --git a/RetroPass/Package.appxmanifest b/RetroPass/Package.appxmanifest
+index 17420a7..7e27f5e 100644
+--- a/RetroPass/Package.appxmanifest
++++ b/RetroPass/Package.appxmanifest
+@@ -6,3 +6,3 @@
+          IgnorableNamespaces="uap mp rescap">
+-  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.4.0" />
++  <Identity Name="23dd9619-e5f5-42f7-858e-13d0fa3bd336" Publisher="CN=RetroPass" Version="1.13.5.0" />
+   <mp:PhoneIdentity PhoneProductId="23dd9619-e5f5-42f7-858e-13d0fa3bd336" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
