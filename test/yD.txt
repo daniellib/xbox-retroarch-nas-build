@@ -1,0 +1,22 @@
+@@@ yabause/src/cs2.c
+@ 4121 4120
+/* Music goes from the drive straight to the sound chip. It plays on when no
+   filter is connected to the drive (Virtua Fighter 2) or the buffer is full. */
+static int Cs2IsMusic(u32 fad)
+{
+  u8 track = Cs2FADToTrack(fad);
+
+  return track >= 1 && track <= 99 && Cs2Area->TOC[track - 1] != 0xFFFFFFFF &&
+         !(Cs2Area->TOC[track - 1] & 0x40000000);
+}
+
+@ 4132 4131
+  int connected = Cs2Area->outconcddev != NULL && !Cs2Area->isbufferfull;
+@ 4133 4133
+  if (connected || Cs2IsMusic(rfsFAD))
+@ 4157 4156
+     }
+     else if (!connected)
+     {
+        *partition = NULL;
+        return -1;

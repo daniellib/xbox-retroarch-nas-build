@@ -1,0 +1,89 @@
+@@@ yabause/src/bios.c
+@ 1614 1614
+unsigned long satframe; void SatCdReport(void); void SatSmpcReport(void); void SatJumpReport(void); void SatSoundReport(void);
+@ 1629 1629
+   SatJumpReport(); SatSmpcReport(); SatCdReport(); SatSoundReport();
+@@@ yabause/src/scsp.c
+@ 1763 1762
+#ifdef SAT_TRACE
+#include <libretro.h>
+extern retro_log_printf_t log_cb;
+static unsigned long satkeyon, satmvol;
+static u8 IsM68KRunning;
+void SatSoundReport(void)
+{
+   int i;
+   log_cb(RETRO_LOG_WARN, "sound running=%d pc=%06X sr=%04X mvol=%u (set %lu times) mem4b=%u key-ons=%lu scieb=%X scipd=%X mcieb=%X mcipd=%X tima=%X timb=%X timc=%X", (int)IsM68KRunning, M68K->GetPC(), M68K->GetSR(), scsp.mvol, satmvol, scsp.mem4b, satkeyon, scsp.scieb, scsp.scipd, scsp.mcieb, scsp.mcipd, scsp.timacnt, scsp.timbcnt, scsp.timccnt);
+   log_cb(RETRO_LOG_WARN, "sound d %08X %08X %08X %08X %08X %08X %08X %08X", M68K->GetDReg(0), M68K->GetDReg(1), M68K->GetDReg(2), M68K->GetDReg(3), M68K->GetDReg(4), M68K->GetDReg(5), M68K->GetDReg(6), M68K->GetDReg(7));
+   log_cb(RETRO_LOG_WARN, "sound a %08X %08X %08X %08X %08X %08X %08X %08X", M68K->GetAReg(0), M68K->GetAReg(1), M68K->GetAReg(2), M68K->GetAReg(3), M68K->GetAReg(4), M68K->GetAReg(5), M68K->GetAReg(6), M68K->GetAReg(7));
+   for (i = 0; i < 32; i++) if (scsp.slot[i].ecurp != SCSP_ENV_RELEASE) log_cb(RETRO_LOG_WARN, "sound slot %d sa=%X disll=%u dislr=%u efsll=%u efslr=%u tl=%u", i, scsp.slot[i].sa, scsp.slot[i].disll, scsp.slot[i].dislr, scsp.slot[i].efsll, scsp.slot[i].efslr, scsp.slot[i].tl);
+}
+#endif
+
+@ 1766 1765
+#ifdef SAT_TRACE
+  ++satkeyon;
+#endif
+@ 2493 2492
+#ifdef SAT_TRACE
+      ++satmvol;
+#endif
+@ 2653 2652
+#ifdef SAT_TRACE
+      ++satmvol;
+#endif
+@@@ yabause/src/sh2core.c
+@ 290 290
+/* The two processors take turns of about 180 cycles. When one signals the
+   other twice within a turn, the other one had no chance yet to see the first
+   signal. Keep the second until the first has been taken (Mr. Bones). */
+static u32 sh2_turn = 0;
+static struct { u32 turn; u32 cycles; int waiting; } sh2_signal[2];
+@ 292 295
+static void SH2Signal(SH2_struct *to)
+@ 297 298
+   // Set Input Capture Flag
+   to->onchip.FTCSR |= 0x80;
+
+   // Copy FRC register to FICR
+   to->onchip.FICR = to->onchip.FRC.all;
+
+   // Time for an Interrupt?
+   if (to->onchip.TIER & 0x80)
+      SH2SendInterrupt(to, (to->onchip.VCRC >> 8) & 0x7F, (to->onchip.IPRB >> 8) & 0xF);
+}
+
+static void SH2InputCapture(SH2_struct *to, SH2_struct *from)
+{
+   int n = to->isslave ? 1 : 0;
+
+   if (from && (to->onchip.FTCSR & 0x80) && sh2_signal[n].turn == sh2_turn &&
+       from->cycles >= sh2_signal[n].cycles + 12)
+   {
+      sh2_signal[n].waiting = 1;
+      return;
+   }
+   sh2_signal[n].turn = sh2_turn;
+   sh2_signal[n].cycles = from ? from->cycles : 0;
+   SH2Signal(to);
+@ 303 303
+   sh2_turn++;
+@ 1107 1106
+   sh2_signal[context->isslave ? 1 : 0].waiting = 0;
+@ 1418 1417
+         if (!(sh->onchip.FTCSR & 0x80) && sh2_signal[sh->isslave ? 1 : 0].waiting)
+         {
+            sh2_signal[sh->isslave ? 1 : 0].waiting = 0;
+            SH2Signal(sh);
+         }
+@ 2829 2839
+   SH2InputCapture(MSH2, sh);
+@ 2846 2856
+   SH2InputCapture(SSH2, sh);
+@@@ yabause/src/libretro/libretro.c
+@ 1186 1186
+   struct retro_memory_descriptor descs[] =
+@ 1188 1187
+#ifdef SAT_TRACE
+      { RETRO_MEMDESC_SYSTEM_RAM, SoundRam, 0, 0x5A00000, 0, 0, 0x80000, "SoundRam" },
+#endif
