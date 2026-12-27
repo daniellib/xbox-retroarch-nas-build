@@ -1,0 +1,74 @@
+diff --git a/yabause/src/libretro/libretro.c b/yabause/src/libretro/libretro.c
+index a5c771fb..a466d722 100644
+--- a/yabause/src/libretro/libretro.c
++++ b/yabause/src/libretro/libretro.c
+@@ -15,6 +15,7 @@
+ 
+ #include <file/file_path.h>
+ #include <retro_miscellaneous.h>
++#include <streams/file_stream.h>
+ 
+ #include "vdp1.h"
+ #include "vdp2.h"
+@@ -122,6 +123,14 @@ void retro_set_environment(retro_environment_t cb)
+    };
+ 
+    environ_cb(RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, (void*)ports);
++
++   /* Read discs through the frontend, so a game on a network share is
++    * streamed instead of being copied to the local disk first */
++   struct retro_vfs_interface_info vfs_iface_info;
++   vfs_iface_info.required_interface_version = FILESTREAM_REQUIRED_VFS_VERSION;
++   vfs_iface_info.iface                      = NULL;
++   if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info))
++      filestream_vfs_init(&vfs_iface_info);
+ }
+ 
+ void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
+@@ -769,7 +778,8 @@ static void extract_directory(char *buf, const char *path, size_t size)
+    strncpy(buf, path, size - 1);
+    buf[size - 1] = '\0';
+ 
+-   char *base = strrchr(buf, slash);
++   /* Network paths use '/' on every platform */
++   char *base = strrchr(buf, strstr(buf, "://") ? '/' : slash);
+ 
+    if (base)
+       *base = '\0';
+@@ -934,8 +944,9 @@ static void init_disk_control_interface(void)
+ static bool read_m3u(const char *file)
+ {
+    char line[PATH_MAX];
+-   char name[PATH_MAX];
+-   FILE *f = fopen(file, "r");
++   const char sep = strstr(g_roms_dir, "://") ? '/' : slash;
++   RFILE *f = filestream_open(file, RETRO_VFS_FILE_ACCESS_READ,
++         RETRO_VFS_FILE_ACCESS_HINT_NONE);
+ 
+    disk_total = 0;
+ 
+@@ -945,7 +956,7 @@ static bool read_m3u(const char *file)
+       return false;
+    }
+ 
+-   while (fgets(line, sizeof(line), f) && disk_total <= M3U_MAX_FILE)
++   while (disk_total < M3U_MAX_FILE && filestream_gets(f, line, sizeof(line)))
+    {
+       if (line[0] == '#')
+          continue;
+@@ -966,13 +977,13 @@ static bool read_m3u(const char *file)
+ 
+       if (line[0] != '\0')
+       {
+-         snprintf(disk_paths[disk_total], sizeof(disk_paths[disk_total]), "%s%c%s", g_roms_dir, slash, line);
++         snprintf(disk_paths[disk_total], sizeof(disk_paths[disk_total]), "%s%c%s", g_roms_dir, sep, line);
+          fill_pathname(disk_labels[disk_total], path_basename(disk_paths[disk_total]), "", sizeof(disk_labels[disk_total]));
+          disk_total++;
+       }
+    }
+ 
+-   fclose(f);
++   filestream_close(f);
+    return (disk_total != 0);
+ }
+ 
