@@ -102,7 +102,7 @@ index f41bac3..6f9f0cc 100644
 +   for (i = 0; i < 20; i++)
 +   {
 +      CoreWindow::GetForCurrentThread().Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
-+      retro_sleep(10);
++      std::this_thread::sleep_for(std::chrono::milliseconds(10));
 +   }
 +   uwp_start_pending = false;
  
