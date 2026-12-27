@@ -1,0 +1,23 @@
+name: core test
+on:
+  push:
+    branches: [core-test]
+    paths: ['test/**']
+permissions:
+  contents: read
+jobs:
+  cores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+      - run: bash -e test/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coretest
+          path: out/*
+          retention-days: 1
+          if-no-files-found: error
