@@ -21,3 +21,5 @@ cp yabause_libretro.dll ../../../../out/yab_asan.dll
 cd ../../../..
 x86_64-w64-mingw32-clang -O2 $A -I clown/libretro-common/include -o out/coretest_asan.exe test/coretest.c
 cp lm/x86_64-w64-mingw32/bin/libclang_rt.asan_dynamic-x86_64.dll out/
+cp lm/x86_64-w64-mingw32/bin/*.dll out/
+for n in yab_asan clown_asan; do x86_64-w64-mingw32-nm -n out/$n.dll > out/$n.map; done
