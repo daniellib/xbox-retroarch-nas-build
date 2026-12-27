@@ -1,0 +1,41 @@
+@@@ yabause/src/bios.c
+@ 1579 1578
+#ifdef SAT_TRACE
+#include <stdio.h>
+#include <libretro.h>
+#include "sh2d.h"
+#include "cs2.h"
+extern retro_log_printf_t log_cb;
+static struct { u32 pc, pr, r4, r5, r6; int slave; unsigned long n; } satring[48]; static unsigned satpos; static unsigned long satcount[256];
+static void SatRecord(SH2_struct *sh)
+{
+   const unsigned f = (sh->regs.PC - 0x200) >> 2; unsigned prev = (satpos + 47) % 48;
+   if (f >= 256) return;
+   ++satcount[f];
+   if (f >= 0x80) return;
+   if (satring[prev].pc == sh->regs.PC && satring[prev].pr == sh->regs.PR && satring[prev].slave == sh->isslave) { ++satring[prev].n; return; }
+   satring[satpos].pc = sh->regs.PC; satring[satpos].pr = sh->regs.PR; satring[satpos].r4 = sh->regs.R[4]; satring[satpos].r5 = sh->regs.R[5]; satring[satpos].r6 = sh->regs.R[6]; satring[satpos].slave = sh->isslave; satring[satpos].n = 1;
+   satpos = (satpos + 1) % 48;
+}
+__declspec(dllexport) void retro_trace_report(void)
+{
+   int k, i; char b[128];
+   if (!log_cb || !MSH2) return;
+   for (k = 0; k < 2; k++) {
+      SH2_struct *s = k ? SSH2 : MSH2; u32 *r = s->regs.R;
+      log_cb(RETRO_LOG_WARN, "%s pc=%08X pr=%08X sr=%08X cycles=%u running=%d", k ? "SLAVE" : "MASTER", s->regs.PC, s->regs.PR, s->regs.SR.all, s->cycles, k ? (int)yabsys.IsSSH2Running : 1);
+      log_cb(RETRO_LOG_WARN, "r0-7 %08X %08X %08X %08X %08X %08X %08X %08X", r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+      log_cb(RETRO_LOG_WARN, "r8-15 %08X %08X %08X %08X %08X %08X %08X %08X", r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15]);
+      for (i = -12; i < 14; i++) { u32 a = (s->regs.PC & ~1u) + i * 2; b[0] = 0; SH2Disasm(a, s->MappedMemoryReadWord(s, a), 0, &s->regs, b); log_cb(RETRO_LOG_WARN, "%s %08X %s", i ? "  " : "->", a, b); }
+      for (i = -6; i < 3; i++) { u32 a = (s->regs.PR & ~1u) + i * 2; b[0] = 0; SH2Disasm(a, s->MappedMemoryReadWord(s, a), 0, &s->regs, b); log_cb(RETRO_LOG_WARN, "%s %08X %s", i ? "PR" : "PR>", a, b); }
+   }
+   for (i = 0; i < 48; i++) { k = (satpos + i) % 48; if (satring[k].n) log_cb(RETRO_LOG_WARN, "call %03X from %08X %s x%lu r4=%08X r5=%08X r6=%08X", satring[k].pc, satring[k].pr, satring[k].slave ? "slave" : "master", satring[k].n, satring[k].r4, satring[k].r5, satring[k].r6); }
+   for (i = 0; i < 256; i++) if (satcount[i]) log_cb(RETRO_LOG_WARN, "total %03X: %lu", 0x200 + i * 4, satcount[i]);
+   log_cb(RETRO_LOG_WARN, "line=%u hle=%d cd status=%02X hirq=%04X mask=%04X fad=%u end=%u free=%u", (unsigned)yabsys.LineCount, (int)yabsys.emulatebios, Cs2Area->status, Cs2Area->reg.HIRQ, Cs2Area->reg.HIRQMASK, Cs2Area->FAD, Cs2Area->playendFAD, Cs2Area->blockfreespace);
+}
+#endif
+
+@ 1582 1581
+#ifdef SAT_TRACE
+   SatRecord(sh);
+#endif

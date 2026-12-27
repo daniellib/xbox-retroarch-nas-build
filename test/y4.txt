@@ -1,0 +1,41 @@
+@@@ yabause/src/bios.c
+@ 1762 1761
+         // Some other part of the boot ROM, such as its letters for the licence
+         // screen (Saturn Bomberman): go straight back
+         if (sh->regs.PC < 0x00080000)
+         {
+            sh->cycles += 10;
+            sh->regs.PC = sh->regs.PR;
+            SH2SetRegisters(sh, &sh->regs);
+            break;
+         }
+@@@ yabause/src/vdp1.c
+@ 255 254
+   Vdp1External.newframe = 1;
+@@@ yabause/src/vdp1.h
+@ 133 132
+   int newframe;
+@@@ yabause/src/vdp2.c
+@ 422 421
+   extern void VIDSoftVdp1SwapFrameBuffer(void);
+@ 443 443
+   // A change of picture that was asked for since the last V-Blank IN
+   if (Vdp1External.manualchange)
+      VIDSoftVdp1SwapFrameBuffer();
+
+   if (Vdp2Regs->TVMD & 0x8000)
+@ 445 446
+@ 448 447
+      VIDCore->Vdp2DispOff();
+
+   // Drawing starts by itself only when the pictures have changed places.
+   // Otherwise "drawing finished" would never be seen at this moment.
+   if (Vdp1Regs->PTMR == 2 && Vdp1External.newframe)
+@ 449 450
+      Vdp1External.newframe = 0;
+      Vdp1Draw();
+@@@ yabause/src/vidsoft.c
+@ 4162 4161
+      Vdp1External.newframe = 1;
+@@@ yabause/src/yabause.c
+@ 1181 1185

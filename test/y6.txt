@@ -1,0 +1,35 @@
+@@@ yabause/src/vidsoft.c
+@ 1132 1131
+// Clockwork Knight 2 keeps the table in the second half of the colour memory
+static INLINE void Vdp2ReadCoefficientAny(vdp2rotationparameterfp_struct *p, u32 addr, u8 *ram, u8 *color_ram, Vdp2 *regs)
+{
+   if (regs->RAMCTL & 0x8000)
+   {
+      u8 t[4];
+      addr = 0x800 | (addr & 0x7FF & ~(p->coefdatasize - 1));
+      T1WriteWord(t, 0, T2ReadWord(color_ram, addr));
+      T1WriteWord(t, 2, T2ReadWord(color_ram, addr | 2));
+      Vdp2ReadCoefficientFP(p, 0, t);
+   }
+   else
+      Vdp2ReadCoefficientFP(p, addr, ram);
+}
+
+@ 1258 1258
+      if (!(regs->RAMCTL & 0x8000) && Rbg0CheckRam(regs))//sonic r / all star baseball 97
+@ 1289 1289
+            Vdp2ReadCoefficientAny(p,
+@ 1292 1292
+                                  p->coefdatasize, ram, color_ram, regs);
+@ 1296 1296
+            Vdp2ReadCoefficientAny(p2,
+@ 1299 1299
+                                  p2->coefdatasize, ram, color_ram, regs);
+@ 1322 1322
+               Vdp2ReadCoefficientAny(p,
+@ 1325 1325
+                                     p->coefdatasize, ram, color_ram, regs);
+@ 1331 1331
+               Vdp2ReadCoefficientAny(p2,
+@ 1334 1334
+                                     p2->coefdatasize, ram, color_ram, regs);

@@ -1,0 +1,112 @@
+@@@ common/core/source/bus-main-m68k.c
+@ 682 687
+							/* Games hold the reset and still read the controllers in the background (Lunar, Monkey Island).
+							   They would wait forever if the bus were not handed over. */
+							const cc_bool z80_bus_obtained = clownmdemu->state.z80.bus_requested;
+@ 1164 1163
+#ifdef MCD_TRACE
+								if (new_reset_held != clownmdemu->state.z80.reset_held)
+								{
+									static int total;
+									if (++total <= 30) LogMessage("Z80 reset %d from 0x%lX", (int)new_reset_held, (unsigned long)clownmdemu->m68k.program_counter);
+								}
+#endif
+
+@@@ common/core/source/bus-sub-m68k.c
+@ 123 122
+	else if (cdc->seek_delay != 0)
+	{
+		state = 8;
+		drive_state = 2;
+	}
+@ 135 135
+		state = cdda->paused || cdc->data_paused == 1 ? 5 : 0;
+@ 180 179
+	if (clownmdemu->mega_cd.cdc.seek_delay != 0)
+		--clownmdemu->mega_cd.cdc.seek_delay;
+
+@ 196 195
+	clownmdemu->mega_cd.cdc.seek_delay = 0;
+@ 217 217
+	clownmdemu->mega_cd.cdc.data_paused = 0;
+	/* The laser needs a moment to get there, and some games insist on seeing that happen (Heart of the Alien). */
+	clownmdemu->mega_cd.cdc.seek_delay = paused ? 15 : 6;
+@ 259 259
+			clownmdemu->mega_cd.cdc.data_paused = 0;
+			clownmdemu->mega_cd.cdc.seek_delay = 0;
+@ 285 285
+			clownmdemu->mega_cd.cdc.data_paused = 1;
+@ 310 310
+			clownmdemu->mega_cd.cdc.data_paused = 0;
+@ 360 360
+			clownmdemu->mega_cd.cdc.data_paused = 1;
+@@@ common/core/source/cdc.c
+@ 72 72
+	/* The sector which is being transferred still needs its place. */
+	if (state->buffered_sectors_total >= CC_COUNT_OF(state->buffered_sectors) - 1)
+@ 92 91
+	{
+@ 93 92
+		state->data_paused = 2;
+	}
+@ 108 108
+	state->seek_delay = 0;
+	state->data_paused = 0;
+@ 120 120
+	state->data_paused = 0;
+@ 137 139
+@ 169 168
+	/* Games may ask for the next sector without having acknowledged this one (Earthworm Jim),
+	   or acknowledge this one before they transfer it (Road Rash). */
+	--state->buffered_sectors_total;
+
+	++state->buffered_sectors_read_index;
+	if (state->buffered_sectors_read_index == CC_COUNT_OF(state->buffered_sectors))
+		state->buffered_sectors_read_index = 0;
+
+@ 179 183
+@ 202 204
+@ 206 212
+@@@ common/core/source/cdc.h
+@ 30 31
+	cc_u8l start_delay, toc_delay, seek_delay;
+	cc_u8l data_paused; /* 1: told to pause, 2: finished */
+@@@ common/core/source/mega-cd-boot-rom.c
+@ 83 83
+	0x6000, 0x016A, 0x6000, 0x01EC,
+@ 105 108
+	0x6000, 0x1D2A, 0x6000, 0x1CBA,
+	0x4E75, 0x4E71, 0x6000, 0x1D54,
+	0x6000, 0x1D64, 0x6000, 0x1D6A,
+	0x6000, 0x1D7E, 0x6000, 0x1D84,
+@ 1025 1054
+	0x48E7, 0xC006, 0x4BF9, 0x00A1,
+	0x200E, 0x082D, 0x0000, 0x0001,
+	0x6744, 0x0838, 0x0000, 0xFDDF,
+	0x6718, 0x323C, 0x00FF, 0x102D,
+	0x0001, 0x1F38, 0xFDDF, 0xB117,
+	0x081F, 0x0001, 0x6604, 0x51C9,
+	0xFFEE, 0x08D5, 0x0000, 0x0855,
+	0x0001, 0x4BF9, 0x00A1, 0x2010,
+	0x4DF8, 0xFDE0, 0x7203, 0x2AD6,
+	0x429E, 0x51C9, 0xFFFA, 0x7203,
+	0x2CDD, 0x51C9, 0xFFFC, 0x31F9,
+	0x00A1, 0x200E, 0xFDDE, 0x08F9,
+	0x0000, 0x00A1, 0x2000, 0x4CDF,
+	0x6003, 0x4E75, 0x7000, 0x13C0,
+	0x00A1, 0x200E, 0x23C0, 0x00A1,
+	0x2010, 0x23C0, 0x00A1, 0x2014,
+	0x23C0, 0x00A1, 0x2018, 0x23C0,
+	0x00A1, 0x201C, 0x31C0, 0xFDDE,
+	0x21C0, 0xFDE0, 0x21C0, 0xFDE4,
+	0x21C0, 0xFDE8, 0x21C0, 0xFDEC,
+	0x4E75, 0x0839, 0x0006, 0x00A1,
+	0x200F, 0x67F6, 0x08B9, 0x0002,
+	0x00A1, 0x200E, 0x4E75, 0x31C0,
+	0xFDE0, 0x31C1, 0xFDE2, 0x4E75,
+	0x31C0, 0xFDE4, 0x31C1, 0xFDE6,
+	0x0C40, 0x0001, 0x6608, 0x08F9,
+	0x0002, 0x00A1, 0x200E, 0x4E75,
+	0x31C0, 0xFDE8, 0x31C1, 0xFDEA,
+	0x4E75, 0x31C0, 0xFDEC, 0x31C1,
+	0xFDEE, 0x4E75, 0xFFFF, 0xFFFF,

@@ -1,0 +1,1007 @@
+@@@ source/libretro-interface.c
+@ 2 1
+#ifdef MCD_TRACE
+#include "../common/core/source/trace.h"
+#endif
+@ 436 435
+static cc_bool CDSeekAudioSectorCallback(void* const user_data, const cc_u32f sector_in_track)
+{
+	(void)user_data;
+
+	return CDReader_SeekToFrame(&cd_reader, (CDReader_FrameIndex)sector_in_track * CLOWNCD_AUDIO_FRAMES_PER_SECTOR);
+}
+
+static cc_u32f CDQueryCallback(void* const user_data, const ClownMDEmu_CDQuery query, const cc_u16f track_index)
+{
+	(void)user_data;
+
+	switch (query)
+	{
+		case CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS:
+			return CDReader_IsOpen(&cd_reader) ? cd_reader.total_tracks : 0;
+
+		case CLOWNMDEMU_CD_QUERY_TRACK_START:
+			return CDReader_GetTrackStart(&cd_reader, track_index);
+
+		case CLOWNMDEMU_CD_QUERY_TRACK_IS_DATA:
+			return CDReader_IsTrackData(&cd_reader, track_index);
+
+		case CLOWNMDEMU_CD_QUERY_CURRENT_TRACK:
+			return cd_reader.clowncd.track.current_track;
+
+		case CLOWNMDEMU_CD_QUERY_CURRENT_SECTOR:
+			return CDReader_GetCurrentSector(&cd_reader);
+
+		case CLOWNMDEMU_CD_QUERY_IS_PLAYING:
+			return cd_reader.audio_playing;
+	}
+
+	return 0;
+}
+
+@ 622 622
+	char message_buffer[0x1000];
+@ 627 627
+	vsnprintf(message_buffer, sizeof(message_buffer) - 1, format, arg);
+@ 752 751
+	clownmdemu_callbacks.cd_audio_sector_seeked = CDSeekAudioSectorCallback;
+	clownmdemu_callbacks.cd_queried      = CDQueryCallback;
+@ 1100 1099
+#ifdef MCD_TRACE
+	Trace_Report(&clownmdemu);
+#endif
+@@@ common/cd-reader.c
+@ 25 24
+	state->total_tracks = ClownCD_DiscReadTracks(&state->clowncd, state->track_starts, state->tracks_are_data, CC_COUNT_OF(state->track_starts) - 1);
+
+	if (state->total_tracks == 0)
+	{
+		/* Assume that there is only a data track, of unknown length. */
+		state->total_tracks = 1;
+		state->track_starts[0] = 0;
+		state->track_starts[1] = 0;
+		state->tracks_are_data[0] = 1;
+	}
+@ 96 95
+	/* Data is not music: a real drive stays silent. */
+	if (CDReader_IsTrackData(state, track_index))
+		return cc_false;
+
+@ 116 115
+cc_u32f CDReader_GetTrackStart(const CDReader_State* const state, const CDReader_TrackIndex track_index)
+{
+	if (!CDReader_IsOpen(state) || track_index < 1 || track_index > state->total_tracks + 1)
+		return 0;
+
+	return state->track_starts[track_index - 1];
+}
+
+cc_bool CDReader_IsTrackData(const CDReader_State* const state, const CDReader_TrackIndex track_index)
+{
+	if (!CDReader_IsOpen(state) || track_index < 1 || track_index > state->total_tracks)
+		return cc_false;
+
+	return state->tracks_are_data[track_index - 1] != 0;
+}
+
+cc_u32f CDReader_GetCurrentSector(const CDReader_State* const state)
+{
+	if (!CDReader_IsOpen(state) || state->clowncd.track.current_frame < state->clowncd.track.starting_frame)
+		return 0;
+
+	return (state->clowncd.track.current_frame - state->clowncd.track.starting_frame) / CLOWNCD_AUDIO_FRAMES_PER_SECTOR;
+}
+
+@ 119 118
+	cc_u8f empty_reads = 0;
+@ 128 128
+		const cc_u32f new_frames = ClownCD_ReadFrames(&state->clowncd, &sample_buffer[frames_read * 2], total_frames - frames_read);
+
+		frames_read += new_frames;
+
+		/* Do not go around in circles if there is nothing to play. */
+		if (new_frames != 0)
+			empty_reads = 0;
+		else if (++empty_reads == 4)
+			state->audio_playing = cc_false;
+
+		if (!state->audio_playing)
+			break;
+@@@ common/cd-reader.h
+@ 27 26
+	cc_u16f total_tracks;
+	unsigned long track_starts[100];
+	unsigned char tracks_are_data[100];
+@ 53 52
+cc_u32f CDReader_GetTrackStart(const CDReader_State *state, CDReader_TrackIndex track_index);
+cc_bool CDReader_IsTrackData(const CDReader_State *state, CDReader_TrackIndex track_index);
+cc_u32f CDReader_GetCurrentSector(const CDReader_State *state);
+@@@ common/clowncd/source/disc.c
+@ 93 92
+unsigned int ClownCD_DiscReadTracks(ClownCD_Disc* const disc, unsigned long* const starts, unsigned char* const are_data, const unsigned int maximum_tracks)
+{
+#ifdef CLOWNCD_CHD
+	if (disc->type == CLOWNCD_DISC_CHD)
+		return ClownCD_Disc_CHDReadTracks(disc, starts, are_data, maximum_tracks);
+#endif
+
+	(void)starts;
+	(void)are_data;
+	(void)maximum_tracks;
+
+	return 0;
+}
+
+@@@ common/clowncd/source/disc.h
+@ 37 36
+/* Finds where every track starts (in sectors). The entry after the last track is the lead-out.
+   Returns the number of tracks, or 0 if this kind of disc image does not say. */
+unsigned int ClownCD_DiscReadTracks(ClownCD_Disc *disc, unsigned long *starts, unsigned char *are_data, unsigned int maximum_tracks);
+
+@@@ common/clowncd/source/disc/chd.c
+@ 9 8
+#include "../../libraries/chd/libchdr/include/libchdr/chd.h"
+@ 162 163
+		disc->track.starting_frame = track <= 1 ? 0 : chdstream_get_track_start(chd_stream) / CLOWNCD_SECTOR_RAW_SIZE * CLOWNCD_AUDIO_FRAMES_PER_SECTOR; /* Index 1 comes after the pause between the tracks. */
+		disc->track.total_frames = (size_t)-1 - disc->track.starting_frame;
+@ 169 168
+unsigned int ClownCD_Disc_CHDReadTracks(ClownCD_Disc* const disc, unsigned long* const starts, unsigned char* const are_data, const unsigned int maximum_tracks)
+{
+	static const core_file_callbacks file_callbacks = {
+		ClownCD_Disc_CHDFileSize,
+		ClownCD_Disc_CHDFileRead,
+		ClownCD_Disc_CHDFileClose,
+		ClownCD_Disc_CHDFileSeek,
+	};
+
+	unsigned int total_tracks = 0;
+	unsigned long sector = 0;
+	chd_file *chd = NULL;
+
+	if (chd_open_core_file_callbacks(&file_callbacks, &disc->file, CHD_OPEN_READ, NULL, &chd) != CHDERR_NONE)
+		return 0;
+
+	while (total_tracks < maximum_tracks)
+	{
+		char text[256], type[64], subtype[64], pregap_type[64] = "", pregap_subtype[64];
+		unsigned long track, frames, pregap = 0, postgap = 0;
+		uint32_t text_length;
+
+		if (chd_get_metadata(chd, CDROM_TRACK_METADATA2_TAG, total_tracks, text, sizeof(text), &text_length, NULL, NULL) == CHDERR_NONE)
+		{
+			if (sscanf(text, "TRACK:%lu TYPE:%63s SUBTYPE:%63s FRAMES:%lu PREGAP:%lu PGTYPE:%63s PGSUB:%63s POSTGAP:%lu", &track, type, subtype, &frames, &pregap, pregap_type, pregap_subtype, &postgap) < 4)
+				break;
+		}
+		else if (chd_get_metadata(chd, CDROM_TRACK_METADATA_TAG, total_tracks, text, sizeof(text), &text_length, NULL, NULL) == CHDERR_NONE)
+		{
+			if (sscanf(text, "TRACK:%lu TYPE:%63s SUBTYPE:%63s FRAMES:%lu", &track, type, subtype, &frames) != 4)
+				break;
+		}
+		else
+		{
+			break;
+		}
+
+		starts[total_tracks] = sector + pregap;
+		are_data[total_tracks] = strcmp(type, "AUDIO") != 0;
+		sector += frames + postgap;
+
+		/* The pause is not always part of the track's own data. */
+		if (pregap_type[0] != 'V')
+			sector += pregap;
+
+		++total_tracks;
+	}
+
+	if (total_tracks < maximum_tracks)
+	{
+		/* Lead-out. */
+		starts[total_tracks] = sector;
+		are_data[total_tracks] = 0;
+	}
+
+	chd_close(chd);
+
+	return total_tracks;
+}
+
+@@@ common/clowncd/source/disc/chd.h
+@ 9 8
+unsigned int ClownCD_Disc_CHDReadTracks(ClownCD_Disc *disc, unsigned long *starts, unsigned char *are_data, unsigned int maximum_tracks);
+@@@ common/core/unity.c
+@ 26 25
+#ifdef MCD_TRACE
+#define Stuff DisStuff
+#define ReadWord DisReadWord
+#define ReadLongWord DisReadLongWord
+#define ReadByte DisReadByte
+#include "libraries/clown68000/source/disassembler/opcode.c"
+#include "libraries/clown68000/source/disassembler/disassembler.c"
+#undef Stuff
+#undef ReadWord
+#undef ReadLongWord
+#undef ReadByte
+#include "source/trace.c"
+#endif
+@@@ common/core/source/bus-main-m68k.c
+@ 415 414
+/* In 1M mode, the upper half of the Main-CPU's WORD-RAM window shows the lower half's
+   512 pixel wide bitmap as a series of tiles, going down each column in turn. */
+static cc_u16l* CellImageWord(ClownMDEmu* const clownmdemu, const cc_u32f address)
+{
+	const cc_u32f offset = address & 0x1FFFF;
+
+	cc_u32f base, tiles_per_column, tile, line, bitmap_offset;
+
+	if (offset < 0x10000)
+	{
+		base = 0;
+		tiles_per_column = 32;
+	}
+	else if (offset < 0x18000)
+	{
+		base = 0x10000;
+		tiles_per_column = 16;
+	}
+	else if (offset < 0x1C000)
+	{
+		base = 0x18000;
+		tiles_per_column = 8;
+	}
+	else
+	{
+		base = offset & 0x1E000;
+		tiles_per_column = 4;
+	}
+
+	tile = (offset - base) / 32;
+	line = tile % tiles_per_column * 8 + offset / 4 % 8;
+	bitmap_offset = base + line * 256 + tile / tiles_per_column * 4 + offset % 4;
+
+	return &clownmdemu->state.mega_cd.word_ram.buffer[bitmap_offset / 2 * 2 + clownmdemu->state.mega_cd.word_ram.ret];
+}
+
+@ 480 481
+							value = *CellImageWord(clownmdemu, address);
+@ 686 685
+								((cc_u16f)((clownmdemu->state.mega_cd.irq_pending >> 2) & 1) << 8) |
+@ 697 697
+							value = CDC_Mode(&clownmdemu->mega_cd.cdc);
+@ 712 712
+							value = clownmdemu->state.mega_cd.stop_watch;
+@ 961 962
+							cc_u16l* const word = CellImageWord(clownmdemu, address);
+
+							*word &= ~mask;
+							*word |= value & mask;
+@ 1178 1178
+								RaiseMCDInterrupt(clownmdemu, 2);
+@@@ common/core/source/bus-sub-m68k.c
+@ 13 12
+#ifdef MCD_TRACE
+#include "trace.h"
+#endif
+@ 52 51
+/* The Sub-CPU has a separate pending flag for every interrupt level: a timer interrupt
+   must not make it forget about the vertical interrupt that came just before. */
+static void UpdateMCDInterrupt(ClownMDEmu* const clownmdemu)
+{
+	cc_u8f level;
+
+	for (level = 6; level != 0; --level)
+		if ((clownmdemu->state.mega_cd.irq_pending & (1u << level)) != 0 && clownmdemu->state.mega_cd.irq.enabled[level - 1])
+			break;
+
+	Clown68000_Interrupt(&clownmdemu->mega_cd.m68k, level);
+}
+
+void RaiseMCDInterrupt(ClownMDEmu* const clownmdemu, const cc_u8f level)
+{
+	if (!clownmdemu->state.mega_cd.irq.enabled[level - 1])
+		return;
+
+	clownmdemu->state.mega_cd.irq_pending |= 1u << level;
+	UpdateMCDInterrupt(clownmdemu);
+}
+
+static cc_u32f CDQuery(const ClownMDEmu* const clownmdemu, const ClownMDEmu_CDQuery query, const cc_u16f track)
+{
+	return clownmdemu->callbacks->cd_queried((void*)clownmdemu->callbacks->user_data, query, track);
+}
+
+static cc_u8f ToBCD(const cc_u32f value)
+{
+	return (value / 10 % 10) << 4 | value % 10;
+}
+
+static cc_u32f FromBCD(const cc_u32f value)
+{
+	return (value >> 4 & 0xF) * 10 + (value & 0xF);
+}
+
+/* Minutes, seconds and frames, one byte each. */
+static cc_u32f SectorsToTime(const cc_u32f sectors)
+{
+	return (cc_u32f)ToBCD(sectors / (75 * 60)) << 16 | (cc_u32f)ToBCD(sectors / 75 % 60) << 8 | (cc_u32f)ToBCD(sectors % 75);
+}
+
+/* Fills in the table which the BIOS manual describes under CDBSTAT. */
+static void UpdateCDStatus(ClownMDEmu* const clownmdemu)
+{
+	cc_u16l* const table = &clownmdemu->state.mega_cd.prg_ram.buffer[0x5E80 / 2];
+	const CDC_State* const cdc = &clownmdemu->mega_cd.cdc;
+	const CDDA_State* const cdda = &clownmdemu->mega_cd.cdda.state;
+	const cc_bool reading = cdc->cdc_reading;
+	const cc_u32f total_tracks = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS, 0);
+
+	cc_u8f state, drive_state;
+	cc_u32f track, absolute, relative, lead_out;
+
+	if (!clownmdemu->state.mega_cd.cd_inserted)
+	{
+		state = 0x10;
+		drive_state = 0xB;
+	}
+	else if (cdda->playing)
+	{
+		state = cdda->paused ? 5 : 1;
+		drive_state = cdda->paused ? 4 : 1;
+	}
+	else if (reading)
+	{
+		state = 1;
+		drive_state = 1;
+	}
+	else
+	{
+		state = cdda->paused ? 5 : 0;
+		drive_state = clownmdemu->mega_cd.cdd.loaded ? 4 : 0;
+	}
+
+	if (cdda->playing || cdda->paused)
+	{
+		track = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_CURRENT_TRACK, 0);
+		relative = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_CURRENT_SECTOR, 0);
+		absolute = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, track) + relative + 150;
+	}
+	else
+	{
+		track = 1;
+		relative = cdc->current_sector;
+		absolute = cdc->current_sector + 150;
+	}
+
+	lead_out = SectorsToTime(CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, total_tracks + 1) + 150);
+	absolute = SectorsToTime(absolute);
+	relative = SectorsToTime(relative);
+
+	table[0x0] = (cc_u16f)state << 8 | (cdc->cdc_reading ? 1 : 0);
+	table[0x1] = 0x0200;
+	table[0x2] = (cc_u16f)drive_state << 8;
+	table[0x3] = (cdda->playing || cdda->paused ? 0x0000 : 0x0400) | track;
+	table[0x4] = absolute >> 8 & 0xFFFF;
+	table[0x5] = (absolute & 0xFF) << 8;
+	table[0x6] = relative >> 8 & 0xFFFF;
+	table[0x7] = (relative & 0xFF) << 8;
+	table[0x8] = 0x0100 | total_tracks;
+	table[0x9] = cdda->playing || cdda->paused ? 0x0000 : 0x0004;
+	table[0xA] = lead_out >> 8 & 0xFFFF;
+	table[0xB] = (lead_out & 0xFF) << 8;
+	table[0xC] = cdda->master_volume;
+	table[0xD] = cdda->volume;
+	table[0xE] = cdc->last_header >> 16 & 0xFFFF;
+	table[0xF] = cdc->last_header & 0xFFFF;
+}
+
+/* Happens 75 times a second, like everything that the real drive does. */
+void MCDDiscTick(ClownMDEmu* const clownmdemu)
+{
+	CDC_Tick(&clownmdemu->mega_cd.cdc, clownmdemu->callbacks->cd_sector_read, clownmdemu->callbacks->user_data);
+	CDDA_UpdateFade(&clownmdemu->mega_cd.cdda);
+
+	if (!clownmdemu->state.mega_cd.cd_inserted || clownmdemu->state.mega_cd.m68k.reset_held)
+		return;
+
+	/* The BIOS keeps its table up to date by itself, and some games look at it directly. */
+	if (clownmdemu->mega_cd.cdd.loaded)
+		UpdateCDStatus(clownmdemu);
+
+	RaiseMCDInterrupt(clownmdemu, 4);
+}
+
+@ 54 53
+	/* There is only one laser: the music ends here. */
+	CDDA_SetPlaying(&clownmdemu->mega_cd.cdda, cc_false);
+	CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_false);
+@ 55 55
+	CDC_Seek(&clownmdemu->mega_cd.cdc, starting_sector, total_sectors);
+@ 59 59
+static void CDCSTART(ClownMDEmu* const clownmdemu)
+@ 61 60
+	/* Music may have moved the laser since: go back to where the data was. */
+	if (!clownmdemu->mega_cd.cdc.cdc_reading)
+		clownmdemu->callbacks->cd_seeked((void*)clownmdemu->callbacks->user_data, clownmdemu->mega_cd.cdc.current_sector);
+
+@ 62 62
+	CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_false);
+	CDC_Start(&clownmdemu->mega_cd.cdc);
+}
+
+static void PlayMusic(ClownMDEmu* const clownmdemu, const cc_u16f track, const ClownMDEmu_CDDAMode mode, const cc_bool paused)
+{
+	CDC_Stop(&clownmdemu->mega_cd.cdc);
+	CDDA_SetPlaying(&clownmdemu->mega_cd.cdda, cc_true);
+	CDDA_SetPaused(&clownmdemu->mega_cd.cdda, paused);
+	clownmdemu->callbacks->cd_track_seeked((void*)clownmdemu->callbacks->user_data, track, mode);
+}
+
+static void PlayMusicFromTime(ClownMDEmu* const clownmdemu, const cc_u32f time, const cc_bool paused)
+{
+	const cc_u32f total_tracks = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS, 0);
+	cc_u32f sector = (FromBCD(time >> 24) * 60 + FromBCD(time >> 16)) * 75 + FromBCD(time >> 8);
+	cc_u32f track = 1;
+
+	sector -= CC_MIN(sector, 150);
+
+	while (track < total_tracks && sector >= CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, track + 1))
+		++track;
+
+	PlayMusic(clownmdemu, track, CLOWNMDEMU_CDDA_PLAY_ALL, paused);
+	clownmdemu->callbacks->cd_audio_sector_seeked((void*)clownmdemu->callbacks->user_data, sector - CC_MIN(sector, CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, track)));
+@ 85 86
+			CDC_Stop(&clownmdemu->mega_cd.cdc);
+			CDDA_SetPlaying(&clownmdemu->mega_cd.cdda, cc_false);
+			CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_false);
+			break;
+
+@ 95 94
+			break;
+
+		case 0x05:
+			/* MSCSCANFF */
+		case 0x06:
+			/* MSCSCANFR */
+		case 0x07:
+			/* MSCSCANOFF */
+			break;
+
+		case 0x08:
+			/* ROMPAUSEON */
+			CDC_Stop(&clownmdemu->mega_cd.cdc);
+			break;
+
+		case 0x09:
+			/* ROMPAUSEOFF */
+			CDCSTART(clownmdemu);
+			break;
+
+		case 0x0A:
+			/* DRVOPEN */
+@ 118 121
+			PlayMusic(clownmdemu, track_number, command == 0x11 ? CLOWNMDEMU_CDDA_PLAY_ALL : command == 0x12 ? CLOWNMDEMU_CDDA_PLAY_ONCE : CLOWNMDEMU_CDDA_PLAY_REPEAT, cc_false);
+@ 124 123
+
+		case 0x14:
+			/* MSCPLAYT */
+		case 0x16:
+			/* MSCSEEKT */
+			PlayMusicFromTime(clownmdemu, MCDM68kReadLongword(user_data, clownmdemu->mega_cd.m68k.address_registers[0], target_cycle), command == 0x16);
+			break;
+
+		case 0x15:
+			/* MSCSEEK */
+		case 0x19:
+			/* MSCSEEK1 */
+			PlayMusic(clownmdemu, MCDM68kReadWord(user_data, clownmdemu->mega_cd.m68k.address_registers[0], target_cycle), command == 0x19 ? CLOWNMDEMU_CDDA_PLAY_ONCE : CLOWNMDEMU_CDDA_PLAY_ALL, cc_true);
+			break;
+@ 131 131
+			CDCSTART(clownmdemu);
+@ 156 156
+			CDCSTART(clownmdemu);
+@ 168 168
+			CDCSTART(clownmdemu);
+@ 180 219
+			UpdateCDStatus(clownmdemu);
+			clownmdemu->mega_cd.m68k.address_registers[0] = 0x5E80;
+@ 222 221
+
+		case 0x82:
+			/* CDBTOCWRITE */
+			break;
+@ 226 225
+			const cc_u32f track_number = clownmdemu->mega_cd.m68k.data_registers[1] & 0xFF;
+			const cc_u32f total_tracks = CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS, 0);
+@ 227 239
+			if (track_number == 0 || track_number > total_tracks)
+@ 241 244
+				/* Not a track: a track number of 0 comes back. */
+				clownmdemu->mega_cd.m68k.data_registers[0] = SectorsToTime(CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, total_tracks + 1) + 150) << 8;
+				clownmdemu->mega_cd.m68k.data_registers[1] &= 0xFFFFFF00;
+				clownmdemu->mega_cd.m68k.status_register |= 1;
+@ 248 250
+				clownmdemu->mega_cd.m68k.data_registers[0] = SectorsToTime(CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_START, track_number) + 150) << 8 | track_number;
+				clownmdemu->mega_cd.m68k.data_registers[1] &= 0xFFFFFF00;
+				clownmdemu->mega_cd.m68k.data_registers[1] |= CDQuery(clownmdemu, CLOWNMDEMU_CD_QUERY_TRACK_IS_DATA, track_number) != 0 ? 0xFF : 0x00;
+				clownmdemu->mega_cd.m68k.status_register &= ~1;
+@ 253 253
+@ 256 255
+
+		case 0x84:
+			/* CDBPAUSE */
+			break;
+@ 282 281
+		case 0x87:
+			/* CDCSTART */
+@ 283 284
+			/* CDCSTARTP */
+			CDCSTART(clownmdemu);
+@ 295 295
+			const cc_bool stat = CDC_Stat(&clownmdemu->mega_cd.cdc);
+@ 311 311
+			if (!CDC_Read(&clownmdemu->mega_cd.cdc, &clownmdemu->mega_cd.m68k.data_registers[0]))
+@ 352 352
+						while ((CDC_Mode(&clownmdemu->mega_cd.cdc) & 0x4000) != 0)
+@ 370 369
+						/* The address register moves along, so that the next sector lands after this one. */
+						clownmdemu->mega_cd.cdc.dma_address = (clownmdemu->mega_cd.cdc.dma_address + (clownmdemu->mega_cd.cdc.device_destination == CDC_DESTINATION_PCM_RAM ? CDC_SECTOR_SIZE * 2 / 8 : CDC_SECTOR_SIZE / 8)) & 0xFFFF;
+
+@ 381 381
+			if ((CDC_Mode(&clownmdemu->mega_cd.cdc) & 0x8000) != 0)
+@ 408 407
+			break;
+
+		case 0x8E:
+			/* SCDINIT */
+		case 0x8F:
+			/* SCDSTART */
+		case 0x90:
+			/* SCDSTOP */
+			break;
+
+		case 0x91:
+			/* SCDSTAT */
+			clownmdemu->mega_cd.m68k.data_registers[0] = 0;
+			clownmdemu->mega_cd.m68k.data_registers[1] = 0;
+			break;
+
+		case 0x92:
+			/* SCDREAD */
+		case 0x93:
+			/* SCDPQ */
+		case 0x94:
+			/* SCDPQL */
+			/* These discs have no subcode data to offer. */
+			clownmdemu->mega_cd.m68k.status_register |= 1;
+			break;
+
+		case 0x95:
+			/* LEDSET */
+		case 0x96:
+			/* CDCSETMODE */
+		case 0x97:
+			/* WONDERREQ */
+			break;
+
+		case 0x98:
+			/* WONDERCHK */
+			clownmdemu->mega_cd.m68k.status_register &= ~1;
+@ 462 463
+				RaiseMCDInterrupt(clownmdemu, 3);
+@ 475 475
+	/* The level being served is now the one in the status register. */
+	other_state->clownmdemu->state.mega_cd.irq_pending &= ~(1u << (other_state->clownmdemu->mega_cd.m68k.status_register >> 8 & 7));
+	UpdateMCDInterrupt(other_state->clownmdemu);
+@ 782 781
+/* In 1M mode, every pixel (nibble) of the Sub-CPU's bank can also be accessed as if it were a byte. */
+static cc_u16l* DotImageWord(ClownMDEmu* const clownmdemu, const cc_u32f address)
+{
+	return &clownmdemu->state.mega_cd.word_ram.buffer[((address & 0x3FFFF) / 4) * 2 + !clownmdemu->state.mega_cd.word_ram.ret];
+}
+
+static cc_u16f ReadDotImage(ClownMDEmu* const clownmdemu, const cc_u32f address)
+{
+	const cc_u16f pixels = *DotImageWord(clownmdemu, address) >> ((address & 2) != 0 ? 0 : 8);
+
+	return (pixels << 4 & 0x0F00) | (pixels & 0x000F);
+}
+
+static void WriteDotImagePixel(ClownMDEmu* const clownmdemu, const cc_u32f address, const cc_u16f pixel)
+{
+	cc_u16l* const word = DotImageWord(clownmdemu, address);
+	const cc_u8f shift = (3 - (address & 3)) * 4;
+	const cc_u16f old_pixel = *word >> shift & 0xF;
+
+	switch (clownmdemu->state.mega_cd.dot_priority)
+	{
+		case 1: /* Underwrite: only fill in what is transparent. */
+			if (old_pixel != 0)
+				return;
+			break;
+
+		case 2: /* Overwrite: transparent pixels change nothing. */
+			if (pixel == 0)
+				return;
+			break;
+	}
+
+	*word = (*word & ~(0xFu << shift)) | pixel << shift;
+}
+
+/* Turns four bits of a 1BPP image into four pixels. */
+static cc_u16f ReadFontData(const ClownMDEmu* const clownmdemu, const cc_u8f index)
+{
+	const cc_u16f bits = clownmdemu->state.mega_cd.font_bits >> ((3 - index) * 4) & 0xF;
+	const cc_u8f colour = clownmdemu->state.mega_cd.font_colour;
+
+	cc_u16f pixels = 0;
+	cc_u8f i;
+
+	for (i = 0; i < 4; ++i)
+		pixels = pixels << 4 | ((bits & (8u >> i)) != 0 ? colour >> 4 & 0xF : colour & 0xF);
+
+	return pixels;
+}
+
+@ 970 969
+#ifdef MCD_TRACE
+			{
+				const cc_u32f sp = clownmdemu->mega_cd.m68k.address_registers[7] & 0x7FFFE, a0 = clownmdemu->mega_cd.m68k.address_registers[0] & 0x7FFFE;
+				const cc_u16l* const r = clownmdemu->state.mega_cd.prg_ram.buffer;
+				Trace_Call(clownmdemu, (cc_u32f)r[sp / 2] << 16 | r[sp / 2 + 1], clownmdemu->mega_cd.m68k.data_registers[0] & 0xFFFF, (cc_u32f)r[a0 / 2] << 16 | r[(a0 / 2 + 1) & 0x3FFFF], (cc_u32f)r[(a0 / 2 + 2) & 0x3FFFF] << 16 | r[(a0 / 2 + 3) & 0x3FFFF]);
+			}
+#endif
+@ 971 970
+#ifdef MCD_TRACE
+			Trace_CallEnd(clownmdemu);
+#endif
+@ 984 985
+			value = ReadDotImage(clownmdemu, address);
+@ 1035 1035
+		value = ((cc_u16f)clownmdemu->state.mega_cd.prg_ram.write_protect << 8) | ((cc_u16f)clownmdemu->state.mega_cd.dot_priority << 3) | ((cc_u16f)clownmdemu->state.mega_cd.word_ram.in_1m_mode << 2) | ((cc_u16f)clownmdemu->state.mega_cd.word_ram.dmna << 1) | ((cc_u16f)clownmdemu->state.mega_cd.word_ram.ret << 0);
+@ 1040 1040
+		value = CDC_Mode(&clownmdemu->mega_cd.cdc);
+@ 1044 1045
+		/* CDC register data */
+		LogMessage("SUB-CPU read CDC register at 0x%" CC_PRIXLEAST32, clownmdemu->mega_cd.m68k.program_counter);
+@ 1055 1055
+		value = clownmdemu->mega_cd.cdc.dma_address;
+@ 1083 1083
+		value = clownmdemu->state.mega_cd.irq.irq3_countdown_master == 0 ? 0 : clownmdemu->state.mega_cd.irq.irq3_countdown_master / (CLOWNMDEMU_MCD_M68K_CLOCK_DIVIDER * CLOWNMDEMU_PCM_SAMPLE_RATE_DIVIDER) - 1;
+@ 1094 1093
+	}
+	else if (address == 0xFF8034)
+	{
+		/* Fader: never busy. */
+	}
+	else if (address == 0xFF8036)
+	{
+		/* CDD control. The upper byte says whether the disc is delivering data (1) or music (0). */
+		value = clownmdemu->mega_cd.cdda.state.playing && !clownmdemu->mega_cd.cdda.state.paused ? 0x0004 : 0x0104;
+	}
+	else if (address >= 0xFF8038 && address < 0xFF804C)
+	{
+		/* CDD communication: only the BIOS has any business here. */
+	}
+	else if (address == 0xFF804C)
+	{
+		/* Font colour */
+		value = clownmdemu->state.mega_cd.font_colour;
+	}
+	else if (address == 0xFF804E)
+	{
+		/* Font bits */
+		value = clownmdemu->state.mega_cd.font_bits;
+	}
+	else if (address >= 0xFF8050 && address < 0xFF8058)
+	{
+		/* Font data */
+		value = ReadFontData(clownmdemu, (address - 0xFF8050) / 2);
+@ 1134 1133
+	}
+	else if (address >= 0xFF8068 && address < 0xFF8200)
+	{
+		/* Subcode: there is none. */
+@ 1186 1187
+			if (do_high_byte)
+				WriteDotImagePixel(clownmdemu, address + 0, high_byte & 0xF);
+			if (do_low_byte)
+				WriteDotImagePixel(clownmdemu, address + 1, low_byte & 0xF);
+@ 1242 1245
+		/* The write protection belongs to the Main-CPU. */
+@ 1253 1252
+			clownmdemu->state.mega_cd.dot_priority = value >> 3 & 3;
+@ 1264 1264
+		if (do_high_byte)
+			CDC_SetDeviceDestination(&clownmdemu->mega_cd.cdc, (CDC_DeviceDestination)(high_byte & 7));
+@ 1268 1269
+		/* CDC register data */
+		LogMessage("SUB-CPU wrote CDC register (0x%" CC_PRIXFAST16 ") at 0x%" CC_PRIXLEAST32, value, clownmdemu->mega_cd.m68k.program_counter);
+@ 1334 1333
+			{
+@ 1335 1334
+				clownmdemu->state.mega_cd.irq_pending &= ~(1u << 1);
+			}
+
+			UpdateMCDInterrupt(clownmdemu);
+@ 1336 1335
+	}
+	else if (address >= 0xFF8034 && address < 0xFF804C)
+	{
+		/* Fader, and CDD communication. */
+	}
+	else if (address == 0xFF804C)
+	{
+		/* Font colour */
+		if (do_low_byte)
+			clownmdemu->state.mega_cd.font_colour = low_byte;
+	}
+	else if (address == 0xFF804E)
+	{
+		/* Font bits */
+		clownmdemu->state.mega_cd.font_bits &= ~mask;
+		clownmdemu->state.mega_cd.font_bits |= value & mask;
+	}
+	else if (address >= 0xFF8050 && address < 0xFF8058)
+	{
+		/* Font data: read only. */
+@@@ common/core/source/bus-sub-m68k.h
+@ 8 7
+void RaiseMCDInterrupt(ClownMDEmu *clownmdemu, cc_u8f level);
+void MCDDiscTick(ClownMDEmu *clownmdemu);
+@@@ common/core/source/cdc.c
+@ 16 19
+	/* Times on a disc include the two second lead-in: sector 0 is 00:02:00. */
+	const cc_u32f time = state->current_sector + 150;
+
+	buffer[0] = To2DigitBCD(time / (75 * 60));
+	buffer[1] = To2DigitBCD((time / 75) % 60);
+	buffer[2] = To2DigitBCD(time % 75);
+@ 44 44
+static void EmptySectorBuffer(CDC_State* const state)
+@ 46 45
+	state->host_data_word_index = CDC_END(state);
+	state->host_data_buffered_sector_index = 0;
+	state->buffered_sectors_read_index = 0;
+	state->buffered_sectors_write_index = 0;
+	state->buffered_sectors_total = 0;
+	state->host_data_bound = cc_false;
+}
+
+/* The disc delivers 75 sectors a second. This is called that often. */
+void CDC_Tick(CDC_State* const state, const CDC_SectorReadCallback cd_sector_read, const void* const user_data)
+{
+	cc_u8l header_bytes[4];
+	cc_u16l *sector_words;
+
+@ 49 50
+	if (state->start_delay != 0)
+@ 52 53
+		--state->start_delay;
+		return;
+	}
+@ 55 55
+	/* A real drive would lose data here. Holding the disc is kinder. */
+	if (state->buffered_sectors_total == CC_COUNT_OF(state->buffered_sectors))
+		return;
+@ 57 59
+	sector_words = state->buffered_sectors[state->buffered_sectors_write_index];
+@ 61 61
+	GetCDSectorHeaderBytes(state, header_bytes);
+@ 63 64
+	sector_words[0] = BytesToU16(&header_bytes[0]);
+	sector_words[1] = BytesToU16(&header_bytes[2]);
+	cd_sector_read((void*)user_data, &sector_words[2]);
+@ 66 67
+	++state->current_sector;
+@ 69 74
+	++state->buffered_sectors_total;
+	++state->buffered_sectors_write_index;
+
+	if (state->buffered_sectors_write_index == CC_COUNT_OF(state->buffered_sectors))
+		state->buffered_sectors_write_index = 0;
+
+	if (state->sectors_remaining != 0 && --state->sectors_remaining == 0)
+		state->cdc_reading = cc_false;
+@ 88 88
+	state->start_delay = 0;
+	state->last_header = 0;
+@ 94 94
+void CDC_Start(CDC_State* const state)
+@ 96 95
+	if (!state->cdc_reading)
+		state->start_delay = 2;
+
+@ 97 98
+@ 106 106
+cc_bool CDC_Stat(const CDC_State* const state)
+@ 108 117
+@ 121 121
+cc_bool CDC_Read(CDC_State* const state, cc_u32l* const header)
+@ 123 124
+@ 154 153
+	state->last_header = *header;
+@ 203 203
+void CDC_Seek(CDC_State* const state, const cc_u32f sector, const cc_u32f total_sectors)
+@ 205 204
+	/* Whatever an earlier read left behind must not be mistaken for the new data. */
+	EmptySectorBuffer(state);
+
+@ 207 208
+@ 211 211
+cc_u16f CDC_Mode(CDC_State* const state)
+@ 213 216
+	/* Both processors see the same flags: the Sub-CPU watches them while the Main-CPU reads. */
+	return (cc_u16f)EndOfDataTransfer(state) << 15 | (cc_u16f)DataSetReady(state) << 14 | (cc_u16f)state->device_destination << 8;
+@@@ common/core/source/cdc.h
+@ 30 30
+	cc_u8l start_delay;
+	cc_u32l last_header;
+@ 35 35
+void CDC_Start(CDC_State* cdc);
+void CDC_Tick(CDC_State* cdc, CDC_SectorReadCallback callback, const void *user_data);
+@ 37 38
+cc_bool CDC_Stat(const CDC_State* cdc);
+cc_bool CDC_Read(CDC_State* cdc, cc_u32l *header);
+@ 41 42
+void CDC_Seek(CDC_State* cdc, cc_u32f sector, cc_u32f total_sectors);
+cc_u16f CDC_Mode(CDC_State* cdc);
+@@@ common/core/source/cdda.c
+@ 28 27
+	{
+@ 29 28
+
+		/* Once the music ends, the drive waits there. */
+		if (frames_done != total_frames)
+		{
+			cdda->state.playing = cc_false;
+			cdda->state.paused = cc_true;
+		}
+	}
+@@@ common/core/source/clownmdemu.c
+@ 19 18
+#ifdef MCD_TRACE
+#include "trace.h"
+#endif
+@ 152 151
+	clownmdemu->state.mega_cd.stop_watch_fraction = 0;
+	clownmdemu->state.mega_cd.disc_tick_fraction = 0;
+	clownmdemu->state.mega_cd.font_bits = 0;
+	clownmdemu->state.mega_cd.font_colour = 0;
+	clownmdemu->state.mega_cd.dot_priority = 0;
+	clownmdemu->state.mega_cd.irq_pending = 0;
+@ 257 256
+
+	const cc_u16f scanlines_per_second = clownmdemu->configuration.tv_standard == CLOWNMDEMU_TV_STANDARD_PAL ? 15600 : 15700;
+@ 370 372
+		/* The stop watch counts every 384 Sub-CPU cycles, which is a little over twice per scanline. */
+		state->mega_cd.stop_watch_fraction += 32552;
+		while (state->mega_cd.stop_watch_fraction >= scanlines_per_second)
+		{
+			state->mega_cd.stop_watch_fraction -= scanlines_per_second;
+			state->mega_cd.stop_watch = (state->mega_cd.stop_watch + 1) & 0xFFF;
+		}
+
+		/* The disc drive does something 75 times a second. */
+		state->mega_cd.disc_tick_fraction += 75;
+		if (state->mega_cd.disc_tick_fraction >= scanlines_per_second)
+		{
+			state->mega_cd.disc_tick_fraction -= scanlines_per_second;
+			SyncMCDM68k(clownmdemu, &cpu_callback_user_data, CycleMegaDriveToMegaCD(clownmdemu, current_mega_drive_cycle));
+			MCDDiscTick(clownmdemu);
+		}
+@ 396 396
+		RaiseMCDInterrupt(clownmdemu, 1);
+@ 398 400
+#ifdef MCD_TRACE
+	Trace_Frame(clownmdemu);
+#endif
+@ 532 531
+#ifdef MCD_TRACE
+		LogMessage("BOOT ip=%lX+%lX sp=%lX+%lX tracks=%lu", (unsigned long)ip_start, (unsigned long)ip_length, (unsigned long)sp_start, (unsigned long)sp_length, (unsigned long)clownmdemu->callbacks->cd_queried((void*)clownmdemu->callbacks->user_data, CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS, 0));
+#endif
+
+@@@ common/core/source/clownmdemu.h
+@ 101 100
+
+/* Things about the disc that only the frontend knows. */
+typedef enum ClownMDEmu_CDQuery
+{
+	CLOWNMDEMU_CD_QUERY_TOTAL_TRACKS,
+	CLOWNMDEMU_CD_QUERY_TRACK_START,    /* In sectors. The track after the last one is the lead-out. */
+	CLOWNMDEMU_CD_QUERY_TRACK_IS_DATA,
+	CLOWNMDEMU_CD_QUERY_CURRENT_TRACK,
+	CLOWNMDEMU_CD_QUERY_CURRENT_SECTOR, /* Since the start of the current track. */
+	CLOWNMDEMU_CD_QUERY_IS_PLAYING
+} ClownMDEmu_CDQuery;
+@ 237 236
+		cc_u16l stop_watch_fraction, disc_tick_fraction;
+		cc_u16l font_bits;
+		cc_u8l font_colour, dot_priority, irq_pending;
+@ 271 270
+	cc_bool (*cd_audio_sector_seeked)(void *user_data, cc_u32f sector_in_track);
+	cc_u32f (*cd_queried)(void *user_data, ClownMDEmu_CDQuery query, cc_u16f track_index);
+@@@ common/core/source/trace.c
+@ 1 0
+/* Diagnosis only: counts disc calls and samples where both processors are. */
+#include "trace.h"
+#include <stdio.h>
+#include <string.h>
+#include "log.h"
+#include "../libraries/clown68000/source/disassembler/disassembler.h"
+
+typedef struct { cc_u32f ret, cmd, n, first, last, p0, p1, d0, d1, a0, cc; } TraceCall;
+static TraceCall calls[200]; static int ncalls, lastcall; static unsigned long frames;
+typedef struct { cc_u32f pc; unsigned long n; } TracePC;
+static TracePC hist[2][400]; static int nhist[2]; static unsigned long verbose;
+
+void Trace_Call(const ClownMDEmu *c, cc_u32f ret, cc_u16f cmd, cc_u32f p0, cc_u32f p1)
+{
+	int i;
+	for (i = 0; i < ncalls; ++i) if (calls[i].ret == ret && calls[i].cmd == cmd) break;
+	if (i == ncalls) { if (ncalls == 200) { lastcall = -1; return; } ++ncalls; memset(&calls[i], 0, sizeof(calls[i])); calls[i].ret = ret; calls[i].cmd = cmd; calls[i].first = frames; }
+	++calls[i].n; calls[i].last = frames; calls[i].p0 = p0; calls[i].p1 = p1; calls[i].d1 = c->mega_cd.m68k.data_registers[1]; calls[i].a0 = c->mega_cd.m68k.address_registers[0]; lastcall = i;
+	if (verbose < 400 && cmd != 0x8A && cmd != 0x80 && cmd != 0x81 && cmd != 0x8B && cmd != 0x8C && cmd != 0x8D) { ++verbose; LogMessage("@%lu call %02lX from %lX d1=%lX a0=%lX [%lX %lX]", frames, (unsigned long)cmd, (unsigned long)ret, (unsigned long)calls[i].d1, (unsigned long)calls[i].a0, (unsigned long)p0, (unsigned long)p1); }
+}
+void Trace_CallEnd(const ClownMDEmu *c)
+{
+	if (lastcall < 0) return;
+	calls[lastcall].d0 = c->mega_cd.m68k.data_registers[0]; calls[lastcall].cc = c->mega_cd.m68k.status_register & 1;
+}
+static void Add(int w, cc_u32f pc)
+{
+	int i; for (i = 0; i < nhist[w]; ++i) if (hist[w][i].pc == pc) { ++hist[w][i].n; return; }
+	if (nhist[w] < 400) { hist[w][nhist[w]].pc = pc; hist[w][nhist[w]++].n = 1; }
+}
+void Trace_Frame(const ClownMDEmu *c)
+{
+	++frames;
+	if (frames % 600 == 0) { nhist[0] = nhist[1] = 0; }
+	Add(0, c->m68k.program_counter & 0xFFFFFF); Add(1, c->mega_cd.m68k.program_counter & 0xFFFFFF);
+}
+static const ClownMDEmu *rd; static cc_u32f ra; static int rs;
+static long Word(const ClownMDEmu *c, int sub, cc_u32f a)
+{
+	if (sub) { if (a < 0x80000) return c->state.mega_cd.prg_ram.buffer[a / 2]; if (a < 0xC0000) return c->state.mega_cd.word_ram.buffer[(a - 0x80000) / 2]; if (a < 0xE0000) return c->state.mega_cd.word_ram.buffer[((a & 0x1FFFF) / 2) * 2 + !c->state.mega_cd.word_ram.ret]; return -1; }
+	if (a >= 0xE00000) return c->state.m68k.ram[(a & 0xFFFF) / 2];
+	if (a >= 0x200000 && a < 0x240000) return c->state.mega_cd.word_ram.in_1m_mode ? c->state.mega_cd.word_ram.buffer[((a & 0x1FFFF) / 2) * 2 + c->state.mega_cd.word_ram.ret] : c->state.mega_cd.word_ram.buffer[(a & 0x3FFFF) / 2];
+	if (a >= 0x20000 && a < 0x40000) return c->state.mega_cd.prg_ram.buffer[(c->state.mega_cd.prg_ram.bank * 0x20000ul + (a & 0x1FFFF)) / 2];
+	return -1;
+}
+static long Rd(void *u) { long v = Word(rd, rs, ra); (void)u; ra += 2; return v; }
+static void Pr(void *u, const char *s) { (void)u; LogMessage("    %s", s); }
+static void Dis(const ClownMDEmu *c, int sub, cc_u32f from, int n) { rd = c; rs = sub; ra = from; Clown68000_Disassemble(from, n, Rd, Pr, NULL); }
+void Trace_Report(const ClownMDEmu *c)
+{
+	int i, w, k;
+	LogMessage("#### REPORT frames=%lu", frames);
+	for (i = 0; i < ncalls; ++i) LogMessage("BIOS %02lX from %05lX x%lu f%lu-%lu p=%lX,%lX d1=%lX a0=%lX -> d0=%lX c=%lu", (unsigned long)calls[i].cmd, (unsigned long)calls[i].ret, (unsigned long)calls[i].n, (unsigned long)calls[i].first, (unsigned long)calls[i].last, (unsigned long)calls[i].p0, (unsigned long)calls[i].p1, (unsigned long)calls[i].d1, (unsigned long)calls[i].a0, (unsigned long)calls[i].d0, (unsigned long)calls[i].cc);
+	for (w = 0; w < 2; ++w)
+	{
+		const Clown68000_State *s = w ? &c->mega_cd.m68k : &c->m68k;
+		LogMessage("%s pc=%lX sr=%X stopped=%d halted=%d a7=%lX d0-3=%lX %lX %lX %lX a0-3=%lX %lX %lX %lX", w ? "SUB" : "MAIN", (unsigned long)s->program_counter, (unsigned)s->status_register, (int)s->stopped, (int)s->halted, (unsigned long)s->address_registers[7],
+			(unsigned long)s->data_registers[0], (unsigned long)s->data_registers[1], (unsigned long)s->data_registers[2], (unsigned long)s->data_registers[3], (unsigned long)s->address_registers[0], (unsigned long)s->address_registers[1], (unsigned long)s->address_registers[2], (unsigned long)s->address_registers[3]);
+		for (k = 0; k < 4; ++k)
+		{
+			int best = -1; for (i = 0; i < nhist[w]; ++i) if (hist[w][i].n && (best < 0 || hist[w][i].n > hist[w][best].n)) best = i;
+			if (best < 0) break;
+			LogMessage("  at %lX x%lu", (unsigned long)hist[w][best].pc, hist[w][best].n);
+			if (k < 2) Dis(c, w, (hist[w][best].pc - 16) & ~1ul, 14);
+			hist[w][best].n = 0;
+		}
+	}
+	LogMessage("comm flag=%04X cmd=%04X %04X %04X %04X %04X %04X %04X %04X stat=%04X %04X %04X %04X %04X %04X %04X %04X", c->state.mega_cd.communication.flag,
+		c->state.mega_cd.communication.command[0], c->state.mega_cd.communication.command[1], c->state.mega_cd.communication.command[2], c->state.mega_cd.communication.command[3], c->state.mega_cd.communication.command[4], c->state.mega_cd.communication.command[5], c->state.mega_cd.communication.command[6], c->state.mega_cd.communication.command[7],
+		c->state.mega_cd.communication.status[0], c->state.mega_cd.communication.status[1], c->state.mega_cd.communication.status[2], c->state.mega_cd.communication.status[3], c->state.mega_cd.communication.status[4], c->state.mega_cd.communication.status[5], c->state.mega_cd.communication.status[6], c->state.mega_cd.communication.status[7]);
+	LogMessage("wram 1m=%d dmna=%d ret=%d irq=%d%d%d%d%d%d busreq=%d reset=%d", c->state.mega_cd.word_ram.in_1m_mode, c->state.mega_cd.word_ram.dmna, c->state.mega_cd.word_ram.ret, c->state.mega_cd.irq.enabled[0], c->state.mega_cd.irq.enabled[1], c->state.mega_cd.irq.enabled[2], c->state.mega_cd.irq.enabled[3], c->state.mega_cd.irq.enabled[4], c->state.mega_cd.irq.enabled[5], c->state.mega_cd.m68k.bus_requested, c->state.mega_cd.m68k.reset_held);
+}
+
+@@@ common/core/source/trace.h
+@ 1 0
+#ifndef MCD_TRACE_H
+#define MCD_TRACE_H
+#include "clownmdemu.h"
+void Trace_Call(const ClownMDEmu *clownmdemu, cc_u32f return_address, cc_u16f command, cc_u32f p0, cc_u32f p1);
+void Trace_CallEnd(const ClownMDEmu *clownmdemu);
+void Trace_Frame(const ClownMDEmu *clownmdemu);
+void Trace_Report(const ClownMDEmu *clownmdemu);
+#endif

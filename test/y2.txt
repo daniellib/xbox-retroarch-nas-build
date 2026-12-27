@@ -1,0 +1,160 @@
+@@@ yabause/src/bios.c
+@ 128 127
+
+   // Interrupt numbers of the main processor's timers, DMA and divider, as the
+   // boot ROM leaves them. Saturn Bomberman counts time with the watchdog.
+   MSH2->MappedMemoryWriteWord(MSH2, 0xFFFFFE62, 0x6061); // VCRA
+   MSH2->MappedMemoryWriteWord(MSH2, 0xFFFFFE64, 0x6263); // VCRB
+   MSH2->MappedMemoryWriteWord(MSH2, 0xFFFFFE66, 0x6465); // VCRC
+   MSH2->MappedMemoryWriteWord(MSH2, 0xFFFFFE68, 0x6600); // VCRD
+   MSH2->MappedMemoryWriteWord(MSH2, 0xFFFFFEE4, 0x6869); // VCRWDT
+   MSH2->MappedMemoryWriteLong(MSH2, 0xFFFFFFA8, 0x0000006C); // VCRDMA1
+   MSH2->MappedMemoryWriteLong(MSH2, 0xFFFFFFA0, 0x0000006D); // VCRDMA0
+   MSH2->MappedMemoryWriteLong(MSH2, 0xFFFFFF0C, 0x0000006E); // VCRDIV
+@ 1583 1582
+#include <stdlib.h>
+@ 1596 1595
+unsigned long satframe; void SatCdReport(void); void SatSmpcReport(void); void SatJumpReport(void);
+@ 1608 1607
+   for (k = 0; k < 2; k++) { SH2_struct *s = k ? SSH2 : MSH2; u32 a = s->regs.R[15] & ~3u; for (i = 0; i < 48; i += 8, a += 32) { int j, n = 0; char l[200]; for (j = 0; j < 8; j++) n += sprintf(l + n, " %08X", s->MappedMemoryReadLong(s, a + j * 4)); log_cb(RETRO_LOG_WARN, "%s stack %08X%s", k ? "slave" : "master", a, l); } }
+   { const char *e = getenv("SAT_DIS"); while (e && *e) { char *q; u32 from = (u32)strtoul(e, &q, 16); int n = (int)strtoul(*q == '-' ? q + 1 : q, &q, 16); log_cb(RETRO_LOG_WARN, "---- %08X", from); for (i = 0; i < n; i++) { b[0] = 0; SH2Disasm(from + i * 2, MSH2->MappedMemoryReadWord(MSH2, from + i * 2), 0, NULL, b); log_cb(RETRO_LOG_WARN, "  %s", b); } e = *q == ',' ? q + 1 : NULL; } }
+   SatJumpReport(); SatSmpcReport(); SatCdReport();
+@@@ yabause/src/cs2.c
+@ 384 384
+                        const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+@ 386 386
+                        if (Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] == NULL)
+@ 388 388
+                           CDLOG("cs2\t: datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans] was NULL");
+@ 402 402
+                        if (Cs2Area->datatransoffset >= Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size)
+@ 521 522
+         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size;
+@ 590 591
+         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datatranssectpos + Cs2Area->datanumsecttrans]->size;
+@ 1183 1182
+#ifdef SAT_TRACE
+#include <libretro.h>
+extern retro_log_printf_t log_cb; extern unsigned long satframe;
+static struct { unsigned long first, last, n; u16 in[4], out[4], h0, h1; u8 st, dev; s32 p0, fr; u32 pc; } satcd[400]; static unsigned satcdpos;
+static int SatCdStart(void)
+{
+   unsigned prev = (satcdpos + 399) % 400; u16 c[4] = { Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4 };
+   if (satcd[prev].n && !memcmp(satcd[prev].in, c, sizeof(c))) { ++satcd[prev].n; satcd[prev].last = satframe; return prev; }
+   prev = satcdpos; satcdpos = (satcdpos + 1) % 400; memcpy(satcd[prev].in, c, sizeof(c)); satcd[prev].n = 1; satcd[prev].first = satcd[prev].last = satframe; satcd[prev].h0 = Cs2Area->reg.HIRQ; satcd[prev].pc = MSH2->regs.PR; return prev;
+}
+static void SatCdEnd(int k)
+{
+   satcd[k].out[0] = Cs2Area->reg.CR1; satcd[k].out[1] = Cs2Area->reg.CR2; satcd[k].out[2] = Cs2Area->reg.CR3; satcd[k].out[3] = Cs2Area->reg.CR4; satcd[k].h1 = Cs2Area->reg.HIRQ;
+   satcd[k].st = Cs2Area->status; satcd[k].dev = Cs2Area->outconcddevnum; satcd[k].p0 = Cs2Area->partition[0].numblocks; satcd[k].fr = Cs2Area->blockfreespace;
+}
+void SatCdReport(void)
+{
+   int i, k; log_cb(RETRO_LOG_WARN, "header ip=%X master stack=%08X slave stack=%08X first=%08X size=%X", cdip->ipsize, cdip->msh2stack, cdip->ssh2stack, cdip->firstprogaddr, cdip->firstprogsize);
+   for (i = 0; i < 400; i++) { k = (satcdpos + i) % 400; if (satcd[k].n) log_cb(RETRO_LOG_WARN, "cd f%lu-%lu x%lu %04X %04X %04X %04X -> %04X %04X %04X %04X hirq %04X>%04X st=%02X dev=%d p0=%d free=%d pr=%08X", satcd[k].first, satcd[k].last, satcd[k].n, satcd[k].in[0], satcd[k].in[1], satcd[k].in[2], satcd[k].in[3], satcd[k].out[0], satcd[k].out[1], satcd[k].out[2], satcd[k].out[3], satcd[k].h0, satcd[k].h1, satcd[k].st, satcd[k].dev, satcd[k].p0, satcd[k].fr, satcd[k].pc); }
+}
+#endif
+
+@ 1189 1188
+#ifdef SAT_TRACE
+  int satk = SatCdStart();
+#endif
+@ 1246 1246
+      Cs2GetCDDeviceConnection();
+@ 1481 1480
+#ifdef SAT_TRACE
+  SatCdEnd(satk);
+#endif
+@ 2253 2252
+     Cs2Area->blockfreespace = MAX_BLOCKS;
+@ 4124 4123
+      const u8 *hdr=(const u8*)buf;
+@ 4148 4157
+         cdip->ipsize = (hdr[0xE0] << 24) | (hdr[0xE1] << 16) |
+                        (hdr[0xE2] << 8) | hdr[0xE3];
+         cdip->msh2stack = (hdr[0xE8] << 24) | (hdr[0xE9] << 16) |
+                           (hdr[0xEA] << 8) | hdr[0xEB];
+         cdip->ssh2stack = (hdr[0xEC] << 24) | (hdr[0xED] << 16) |
+                           (hdr[0xEE] << 8) | hdr[0xEF];
+         cdip->firstprogaddr = (hdr[0xF0] << 24) | (hdr[0xF1] << 16) |
+                               (hdr[0xF2] << 8) | hdr[0xF3];
+         cdip->firstprogsize = (hdr[0xF4] << 24) | (hdr[0xF5] << 16) |
+                               (hdr[0xF6] << 8) | hdr[0xF7];
+@@@ yabause/src/sh2int.c
+@ 231 230
+#ifdef SAT_TRACE
+#include <libretro.h>
+extern retro_log_printf_t log_cb; extern unsigned long satframe;
+static struct { u32 from, to; unsigned long n; } satj[2][96]; static unsigned satjp[2]; int satjstop;
+static void SatJump(int w, u32 from, u32 to)
+{
+   int i; for (i = 1; i <= 6; i++) { unsigned p = (satjp[w] + 96 - i) % 96; if (satj[w][p].from == from && satj[w][p].to == to) { ++satj[w][p].n; return; } }
+   satj[w][satjp[w]].from = from; satj[w][satjp[w]].to = to; satj[w][satjp[w]].n = 1; satjp[w] = (satjp[w] + 1) % 96;
+}
+void SatJumpReport(void)
+{
+   int w, i, k, n = 0; char l[400];
+   for (w = 0; w < 2; w++) { log_cb(RETRO_LOG_WARN, "%s jumps", w ? "slave" : "master"); n = 0; for (i = 0; i < 96; i++) { k = (satjp[w] + i) % 96; if (!satj[w][k].n) continue; n += sprintf(l + n, " %X>%X", satj[w][k].from & 0xFFFFFF, satj[w][k].to & 0xFFFFFF); if (satj[w][k].n > 1) n += sprintf(l + n, "*%lu", satj[w][k].n); if (n > 150) { log_cb(RETRO_LOG_WARN, "%s", l); n = 0; } } if (n) log_cb(RETRO_LOG_WARN, "%s", l); }
+}
+#endif
+@ 241 240
+#ifdef SAT_TRACE
+   satjstop = 1;
+#endif
+@ 3023 3022
+#ifdef SAT_TRACE
+      { u32 satpc = context->regs.PC;
+#endif
+@ 3024 3023
+#ifdef SAT_TRACE
+      if (context->regs.PC != satpc + 2 && !satjstop && context->model != SHMT_SH1) SatJump(context->isslave, satpc, context->regs.PC); }
+#endif
+@@@ yabause/src/smpc.c
+@ 616 615
+#ifdef SAT_TRACE
+#include <libretro.h>
+extern retro_log_printf_t log_cb; extern unsigned long satframe;
+static struct { unsigned long f, l, n; u32 pc; int slave; u8 com, i0, i1, sf, ib; s32 t; } satsm[64]; static unsigned satsmpos;
+static void SatSmpc(SH2_struct *sh)
+{
+   unsigned p = (satsmpos + 63) % 64;
+   if (satsm[p].n && satsm[p].com == SmpcRegs->COMREG && satsm[p].i0 == SmpcRegs->IREG[0] && satsm[p].i1 == SmpcRegs->IREG[1] && satsm[p].pc == sh->regs.PC) { ++satsm[p].n; satsm[p].l = satframe; satsm[p].t = SmpcInternalVars->timing; satsm[p].sf = SmpcRegs->SF; return; }
+   p = satsmpos; satsmpos = (satsmpos + 1) % 64; satsm[p].f = satsm[p].l = satframe; satsm[p].n = 1; satsm[p].pc = sh->regs.PC; satsm[p].slave = sh->isslave; satsm[p].com = SmpcRegs->COMREG; satsm[p].i0 = SmpcRegs->IREG[0]; satsm[p].i1 = SmpcRegs->IREG[1]; satsm[p].sf = SmpcRegs->SF; satsm[p].ib = SmpcInternalVars->intback; satsm[p].t = SmpcInternalVars->timing;
+}
+void SatSmpcReport(void)
+{
+   int i, k; for (i = 0; i < 64; i++) { k = (satsmpos + i) % 64; if (satsm[k].n) log_cb(RETRO_LOG_WARN, "smpc f%lu-%lu x%lu %s pc=%08X com=%02X ireg=%02X %02X sf=%02X intback=%d timing=%d", satsm[k].f, satsm[k].l, satsm[k].n, satsm[k].slave ? "slave" : "master", satsm[k].pc, satsm[k].com, satsm[k].i0, satsm[k].i1, satsm[k].sf, satsm[k].ib, (int)satsm[k].t); }
+   log_cb(RETRO_LOG_WARN, "smpc now com=%02X ireg=%02X %02X sr=%02X sf=%02X intback=%d timing=%d wait=%d", SmpcRegs->COMREG, SmpcRegs->IREG[0], SmpcRegs->IREG[1], SmpcRegs->SR, SmpcRegs->SF, SmpcInternalVars->intback, (int)SmpcInternalVars->timing, intback_wait_for_line);
+}
+#endif
+@ 731 730
+#ifdef SAT_TRACE
+         SatSmpc(sh);
+#endif
+@@@ yabause/src/thr-rthreads.c
+@ 33 32
+	int wake;
+@ 101 101
+	/* The wake-up may already have come, between the caller's last look for
+	 * work and this point. Waiting for a second one would hang the emulator. */
+	while (!thread_handle[id].wake)
+		scond_wait(thread_handle[id].cond, thread_handle[id].mutex);
+	thread_handle[id].wake = 0;
+@ 115 114
+	thread_handle[id].wake = 1;
+@@@ yabause/src/yabause.c
+@ 1132 1131
+      // The console loads the whole system area. Last Bronx uses code beyond
+      // the size that its header gives.
+      if (blocks < 16)
+      {
+         blocks = 16;
+         size = 16 * 2048;
+      }
+@@@ yabause/src/libretro/libretro.c
+@ 1215 1214
+#ifdef SAT_TRACE
+   { extern unsigned long satframe; extern int satjstop; ++satframe; if (satjstop) environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL); }
+#endif

@@ -1,0 +1,3 @@
+@@@ ../test/coretest.c
+@ 180 179
+	{ F(void, retro_set_controller_port_device, (unsigned, unsigned)) retro_set_controller_port_device(0, 1); retro_set_controller_port_device(1, 1); }
