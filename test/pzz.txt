@@ -1,0 +1,49 @@
+@@@ ../test/coretest.c
+@ 15 14
+#include <tlhelp32.h>
+@ 164 163
+/* reset=SECOND restarts the game then. again=N closes and unloads the core, then loads it N more times for 5 seconds each. */
+static double resets[16]; static int nres, again;
+static int threads(void) {
+#ifdef _WIN32
+	THREADENTRY32 t; int n = 0; HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); t.dwSize = sizeof t;
+	if (Thread32First(h, &t)) do { if (t.th32OwnerProcessID == GetCurrentProcessId()) n++; } while (Thread32Next(h, &t));
+	CloseHandle(h); return n;
+#else
+	return 0;
+#endif
+}
+static void cycle(const char *core, const struct retro_game_info *gi, int k) {
+	LIB l = OPEN(core); unsigned long c0 = changed; int f, t0; if (!l) { fprintf(lg, "AGAIN %d cannot load\n", k); return; }
+#define G(r,n,a) r (*n) a = (r (*) a)SYM(l, #n);
+	G(void, retro_set_environment, (retro_environment_t)) G(void, retro_set_video_refresh, (retro_video_refresh_t)) G(void, retro_set_audio_sample, (retro_audio_sample_t)) G(void, retro_set_audio_sample_batch, (retro_audio_sample_batch_t))
+	G(void, retro_set_input_poll, (retro_input_poll_t)) G(void, retro_set_input_state, (retro_input_state_t)) G(void, retro_init, (void)) G(void, retro_deinit, (void)) G(void, retro_run, (void)) G(void, retro_unload_game, (void))
+	G(bool, retro_load_game, (const struct retro_game_info*)) G(void, retro_get_system_av_info, (struct retro_system_av_info*)) G(void, retro_set_controller_port_device, (unsigned, unsigned))
+#ifdef _WIN32
+	corelib = l;
+#endif
+	nvar = 0; pressed = pressed2 = 0; stop = false;
+	retro_set_environment(env); retro_set_video_refresh(video); retro_set_audio_sample(audio); retro_set_audio_sample_batch(audiob); retro_set_input_poll(poll); retro_set_input_state(input);
+	retro_init(); if (!retro_load_game(gi)) { fprintf(lg, "AGAIN %d load failed\n", k); return; }
+	retro_set_controller_port_device(0, 1); retro_set_controller_port_device(1, 1); struct retro_system_av_info av; memset(&av, 0, sizeof av); retro_get_system_av_info(&av);
+	for (f = 0; f < 300 + k * 7 && !stop; f++) { frame++; retro_run(); }
+	t0 = threads(); retro_unload_game(); retro_deinit();
+#ifdef _WIN32
+	FreeLibrary(l);
+#endif
+	fprintf(lg, "AGAIN %d changed=%lu threads %d then %d\n", k, changed - c0, t0, threads()); fflush(lg);
+}
+@ 172 171
+		if (!strncmp(argv[i], "again=", 6)) { again = atoi(argv[i] + 6); continue; }
+		if (!strncmp(argv[i], "reset=", 6)) { if (nres < 16) resets[nres++] = atof(argv[i] + 6); continue; }
+@ 199 198
+		for (int i = 0; i < nres; i++) if (frame == (unsigned long)(resets[i] * 60)) { F(void, retro_reset, (void)) retro_reset(); logf_(RETRO_LOG_INFO, "RESET"); }
+@ 209 209
+	lines = 0; retro_unload_game(); retro_deinit(); fflush(lg);
+	if (again) {
+#ifdef _WIN32
+		FreeLibrary(l);
+#endif
+		fprintf(lg, "UNLOADED threads %d\n", threads()); fflush(lg); for (int k = 1; k <= again; k++) cycle(argv[1], &gi, k); fprintf(lg, "END changed=%lu again ok\n", changed);
+	}
+	fclose(lg); return 0;

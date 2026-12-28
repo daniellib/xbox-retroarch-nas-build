@@ -1,0 +1,128 @@
+@@@ yabause/src/sh2core.c
+@ 1529 1528
+          if (sh->isslave)
+             SH2SlaveCacheClear();
+@ 1638 1637
+          if (sh->isslave)
+             SH2SlaveCacheClear();
+@@@ yabause/src/sh2core.h
+@ 569 568
+void SH2SlaveCacheStart(void);
+void SH2SlaveCacheClear(void);
+@@@ yabause/src/sh2int.c
+@ 190 189
+//////////////////////////////////////////////////////////////////////////////
+
+/* On the console a processor runs its program from its own cache. Some games
+ * load the next part over a program that the second processor is still
+ * running, and count on that (Dark Savior). For those games its program is
+ * read through a cache here too. Data does not go through it. */
+static struct { u32 tag[4], used[4]; u16 code[4][8]; } slavecache[64];
+static u32 slavecacheclock;
+
+static u32 SlaveCacheRead(u8 *ram, u32 addr)
+{
+   const u32 line = (addr >> 4) & 0x3F;
+   const u32 tag  = (addr & 0x1FFFFC00) | 1;
+   int i, way, oldest = 0;
+
+   for (way = 0; way < 4; way++)
+   {
+      if (slavecache[line].tag[way] == tag)
+         break;
+      if (slavecache[line].used[way] < slavecache[line].used[oldest])
+         oldest = way;
+   }
+
+   if (way == 4)
+   {
+      way = oldest;
+      slavecache[line].tag[way] = tag;
+      for (i = 0; i < 8; i++)
+         slavecache[line].code[way][i] = T2ReadWord(ram, (addr & 0xFFFF0) + i * 2);
+   }
+
+   slavecache[line].used[way] = ++slavecacheclock;
+   return slavecache[line].code[way][(addr >> 1) & 7];
+}
+
+static u32 FASTCALL SlaveFetchLWram(SH2_struct *sh, u32 addr)
+{
+   if (addr & 0xE0000000)
+      return FetchLWram(sh, addr);
+   return SlaveCacheRead(LowWram, addr);
+}
+
+static u32 FASTCALL SlaveFetchHWram(SH2_struct *sh, u32 addr)
+{
+   if (addr & 0xE0000000)
+      return FetchHWram(sh, addr);
+   return SlaveCacheRead(HighWram, addr);
+}
+
+void SH2SlaveCacheClear(void)
+{
+   memset(slavecache, 0, sizeof(slavecache));
+}
+
+/* The second processor wrote to its memory: its cache takes part in that. A
+ * write to the purge area drops the line. */
+static void SlaveCacheWritten(SH2_struct *sh, u32 addr)
+{
+   const u32 line = (addr >> 4) & 0x3F;
+   const u32 tag  = (addr & 0x1FFFFC00) | 1;
+   int way;
+
+   if ((addr >> 29) != 0 && (addr >> 29) != 2 && (addr >> 29) != 3)
+      return;
+   for (way = 0; way < 4; way++)
+      if (slavecache[line].tag[way] == tag || (addr >> 29) == 3)
+         slavecache[line].tag[way] = slavecache[line].used[way] = 0;
+}
+
+static void FASTCALL SlaveWriteByte(SH2_struct *sh, u32 addr, u8 val)
+{
+   MappedMemoryWriteByteNocache(sh, addr, val);
+   SlaveCacheWritten(sh, addr);
+}
+
+static void FASTCALL SlaveWriteWord(SH2_struct *sh, u32 addr, u16 val)
+{
+   MappedMemoryWriteWordNocache(sh, addr, val);
+   SlaveCacheWritten(sh, addr);
+}
+
+static void FASTCALL SlaveWriteLong(SH2_struct *sh, u32 addr, u32 val)
+{
+   MappedMemoryWriteLongNocache(sh, addr, val);
+   SlaveCacheWritten(sh, addr);
+}
+
+void SH2SlaveCacheStart(void)
+{
+   int i;
+
+   SH2SlaveCacheClear();
+   SSH2->fetchlist[0x02] = SlaveFetchLWram;
+   for (i = 0x60; i < 0x70; i++)
+      SSH2->fetchlist[i] = SlaveFetchHWram;
+   SSH2->MappedMemoryWriteByte = SlaveWriteByte;
+   SSH2->MappedMemoryWriteWord = SlaveWriteWord;
+   SSH2->MappedMemoryWriteLong = SlaveWriteLong;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+
+@ 268 267
+   if (satjstop < 40) log_cb(RETRO_LOG_WARN, "bad instruction %d at %08X pr=%08X %s frame %lu", satjstop, sh->regs.PC, sh->regs.PR, sh->isslave ? "slave" : "master", satframe);
+@ 3060 3060
+      if (context->regs.PC != satpc + 2 && (!satjstop || getenv("SAT_GO")) && context->model != SHMT_SH1) SatJump(context->isslave, satpc, context->regs.PC); }
+@@@ yabause/src/yabause.c
+@ 907 906
+#ifdef SAT_TRACE
+      if (getenv("SAT_SC"))
+         SH2SlaveCacheStart();
+#endif
+@@@ yabause/src/libretro/libretro.c
+@ 1258 1258
+   { extern unsigned long satframe; extern int satjstop; ++satframe; if (satjstop && !getenv("SAT_GO")) environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL); }

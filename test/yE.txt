@@ -1,0 +1,28 @@
+@@@ yabause/src/scsp.c
+@ 1819 1818
+      slot->buf8 = (s8*) &(scsp.scsp_ram[slot->sa]);
+      slot->buf16 = (s16*) &(scsp.scsp_ram[slot->sa & ~1]);
+@ 1821 1821
+@ 1827 1827
+@ 2933 2932
+/* A sound program can change a sample's end or format while it plays, so the
+ * address always wraps inside the sound memory. */
+#define SCSP_SAMPLE_POS(buf, offset) \
+  (((u32) ((u8 *)(buf) - scsp.scsp_ram) + (offset)) & SCSP_RAM_MASK)
+
+@ 2935 2935
+  out = (s32) (s8) scsp.scsp_ram[SCSP_SAMPLE_POS(slot->buf8, slot->fcnt >> SCSP_FREQ_LB)];
+@ 2938 2938
+  out = (s32) (s8) scsp.scsp_ram[SCSP_SAMPLE_POS(slot->buf8, slot->fcnt >> SCSP_FREQ_LB) ^ 1];
+@ 2942 2942
+  out = (s32) *(s16 *) &scsp.scsp_ram[SCSP_SAMPLE_POS(slot->buf16, (slot->fcnt >> SCSP_FREQ_LB) << 1)];
+@ 3044 3043
+  slot->buf8 = (s8*)&(scsp.scsp_ram[slot->sa]);
+  slot->buf16 = (s16*)&(scsp.scsp_ram[slot->sa & ~1]);
+@ 3046 3047
+@ 3053 3054
+@ 5867 5866
+          scsp.slot[i].buf8 = (s8*)&(scsp.scsp_ram[scsp.slot[i].sa]);
+          scsp.slot[i].buf16 = (s16*)&(scsp.scsp_ram[scsp.slot[i].sa & ~1]);
+@ 5869 5869
+@ 5877 5877

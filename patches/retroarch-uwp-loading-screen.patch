@@ -1,0 +1,311 @@
+diff --git a/tasks/task_content.c b/tasks/task_content.c
+index 59e0744..34abc00 100644
+--- a/tasks/task_content.c
++++ b/tasks/task_content.c
+@@ -1384,7 +1384,7 @@ static bool content_file_copy_vfs_to_cache(const char *src, const char *dst)
+     * what the network can do. */
+    const int64_t buffer_size = 4 * 1024 * 1024;
+    char *buffer              = (char*)malloc((size_t)buffer_size);
+-   int64_t remaining, requested, received;
++   int64_t total, remaining, requested, received;
+    bool success = false;
+    RFILE *input = filestream_open(src, RETRO_VFS_FILE_ACCESS_READ,
+          RETRO_VFS_FILE_ACCESS_HINT_NONE);
+@@ -1399,8 +1399,10 @@ static bool content_file_copy_vfs_to_cache(const char *src, const char *dst)
+    if (!output)
+       goto cleanup;
+ 
++   total = remaining;
+    while (remaining > 0)
+    {
++      uwp_loading_screen(src, (int)((total - remaining) * 100 / total));
+       requested = remaining < buffer_size ? remaining : buffer_size;
+       received = filestream_read(input, buffer, requested);
+       if (received <= 0 || received > requested
+@@ -1410,6 +1412,7 @@ static bool content_file_copy_vfs_to_cache(const char *src, const char *dst)
+    }
+    if (filestream_flush(output) != 0)
+       goto cleanup;
++   uwp_loading_screen(src, 100);
+    success = true;
+ 
+ cleanup:
+diff --git a/uwp/uwp_func.h b/uwp/uwp_func.h
+index 13358dc..b7b0647 100644
+--- a/uwp/uwp_func.h
++++ b/uwp/uwp_func.h
+@@ -26,6 +26,9 @@ void uwp_open_broadfilesystemaccess_settings(void);
+ 
+ void* uwp_get_corewindow(void);
+ 
++/* Shown until the next video driver starts. percent: how much is done */
++void uwp_loading_screen(const char *path, int percent);
++
+ bool is_running_on_xbox(void);
+ 
+ int uwp_get_height(void);
+diff --git a/uwp/uwp_loading.h b/uwp/uwp_loading.h
+new file mode 100644
+index 0000000..082bd07
+--- /dev/null
++++ b/uwp/uwp_loading.h
+@@ -0,0 +1,228 @@
++/* A picture for while a big game is copied from the network, before the video
++ * driver is up. That can take half a minute and the screen would stay black.
++ * If anything here fails there is just no picture. */
++
++#ifndef _UWP_LOADING_H
++#define _UWP_LOADING_H
++
++#include <d3d11.h>
++#include <dxgi1_2.h>
++#include <d2d1_1.h>
++#include <dwrite.h>
++#include <wchar.h>
++
++#ifndef UWP_LOADING_SWAPCHAIN
++#define UWP_LOADING_SWAPCHAIN(factory, device, window, desc, out) \
++   (factory)->CreateSwapChainForCoreWindow(device, window, desc, NULL, out)
++#endif
++
++static struct
++{
++   ID3D11Device *d3d;
++   ID3D11DeviceContext *d3d_context;
++   IDXGISwapChain1 *swapchain;
++   ID2D1Device *d2d;
++   ID2D1DeviceContext *draw;
++   ID2D1Bitmap1 *target;
++   ID2D1SolidColorBrush *brush;
++   IDWriteTextFormat *title_font;
++   IDWriteTextFormat *text_font;
++   float width, height;
++   int percent;
++   bool failed;
++} uwp_loading;
++
++template <typename T> static void uwp_loading_release(T **object)
++{
++   if (*object)
++      (*object)->Release();
++   *object = NULL;
++}
++
++/* The window can only have one swap chain, so this one has to be gone
++ * completely before the video driver makes its own. */
++static void uwp_loading_end(void)
++{
++   uwp_loading_release(&uwp_loading.title_font);
++   uwp_loading_release(&uwp_loading.text_font);
++   uwp_loading_release(&uwp_loading.brush);
++   if (uwp_loading.draw)
++      uwp_loading.draw->SetTarget(NULL);
++   uwp_loading_release(&uwp_loading.target);
++   uwp_loading_release(&uwp_loading.draw);
++   uwp_loading_release(&uwp_loading.d2d);
++   uwp_loading_release(&uwp_loading.swapchain);
++   if (uwp_loading.d3d_context)
++   {
++      uwp_loading.d3d_context->ClearState();
++      uwp_loading.d3d_context->Flush();
++   }
++   uwp_loading_release(&uwp_loading.d3d_context);
++   uwp_loading_release(&uwp_loading.d3d);
++   uwp_loading.failed = false;
++}
++
++static bool uwp_loading_begin(IUnknown *window)
++{
++   DXGI_SWAP_CHAIN_DESC1 desc;
++   D2D1_FACTORY_OPTIONS options;
++   D2D1_BITMAP_PROPERTIES1 bitmap;
++   D2D1_COLOR_F white       = { 1.0f, 1.0f, 1.0f, 1.0f };
++   IDXGIDevice *dxgi        = NULL;
++   IDXGIAdapter *adapter    = NULL;
++   IDXGIFactory2 *factory   = NULL;
++   IDXGISurface *surface    = NULL;
++   ID2D1Factory1 *d2d       = NULL;
++   IDWriteFactory *write    = NULL;
++   bool ok                  = false;
++
++   memset(&desc, 0, sizeof(desc));
++   desc.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
++   desc.SampleDesc.Count = 1;
++   desc.BufferUsage      = DXGI_USAGE_RENDER_TARGET_OUTPUT;
++   desc.BufferCount      = 2;
++   desc.Scaling          = DXGI_SCALING_STRETCH;
++   desc.SwapEffect       = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
++
++   memset(&options, 0, sizeof(options));
++   memset(&bitmap, 0, sizeof(bitmap));
++   bitmap.pixelFormat.format    = DXGI_FORMAT_B8G8R8A8_UNORM;
++   bitmap.pixelFormat.alphaMode = D2D1_ALPHA_MODE_IGNORE;
++   bitmap.dpiX                  = 96.0f;
++   bitmap.dpiY                  = 96.0f;
++   bitmap.bitmapOptions         = (D2D1_BITMAP_OPTIONS)(
++         D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW);
++
++   if (     window
++         && SUCCEEDED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
++               D3D11_CREATE_DEVICE_BGRA_SUPPORT, NULL, 0, D3D11_SDK_VERSION,
++               &uwp_loading.d3d, NULL, &uwp_loading.d3d_context))
++         && SUCCEEDED(uwp_loading.d3d->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi))
++         && SUCCEEDED(dxgi->GetAdapter(&adapter))
++         && SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory2), (void**)&factory))
++         && SUCCEEDED(UWP_LOADING_SWAPCHAIN(factory, uwp_loading.d3d, window,
++               &desc, &uwp_loading.swapchain))
++         && SUCCEEDED(uwp_loading.swapchain->GetDesc1(&desc))
++         && SUCCEEDED(uwp_loading.swapchain->GetBuffer(0, __uuidof(IDXGISurface), (void**)&surface))
++         && SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
++               __uuidof(ID2D1Factory1), &options, (void**)&d2d))
++         && SUCCEEDED(d2d->CreateDevice(dxgi, &uwp_loading.d2d))
++         && SUCCEEDED(uwp_loading.d2d->CreateDeviceContext(
++               D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &uwp_loading.draw))
++         && SUCCEEDED(uwp_loading.draw->CreateBitmapFromDxgiSurface(surface,
++               &bitmap, &uwp_loading.target))
++         && SUCCEEDED(uwp_loading.draw->CreateSolidColorBrush(&white, NULL, &uwp_loading.brush))
++         && SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
++               __uuidof(IDWriteFactory), (IUnknown**)&write))
++         && SUCCEEDED(write->CreateTextFormat(L"Segoe UI", NULL,
++               DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
++               DWRITE_FONT_STRETCH_NORMAL, desc.Height / 18.0f, L"en-us",
++               &uwp_loading.title_font))
++         && SUCCEEDED(write->CreateTextFormat(L"Segoe UI", NULL,
++               DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
++               DWRITE_FONT_STRETCH_NORMAL, desc.Height / 36.0f, L"en-us",
++               &uwp_loading.text_font)))
++   {
++      uwp_loading.draw->SetTarget(uwp_loading.target);
++      uwp_loading.title_font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
++      uwp_loading.text_font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
++      uwp_loading.title_font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
++      uwp_loading.width   = (float)desc.Width;
++      uwp_loading.height  = (float)desc.Height;
++      uwp_loading.percent = -1;
++      ok = true;
++   }
++
++   uwp_loading_release(&write);
++   uwp_loading_release(&d2d);
++   uwp_loading_release(&surface);
++   uwp_loading_release(&factory);
++   uwp_loading_release(&adapter);
++   uwp_loading_release(&dxgi);
++   return ok;
++}
++
++static void uwp_loading_text(const wchar_t *text, IDWriteTextFormat *font,
++      float top, float size, float grey)
++{
++   D2D1_COLOR_F color = { grey, grey, grey, 1.0f };
++   D2D1_RECT_F area   = { uwp_loading.width * 0.05f, top,
++      uwp_loading.width * 0.95f, top + size * 1.6f };
++
++   uwp_loading.brush->SetColor(&color);
++   uwp_loading.draw->DrawText(text, (UINT32)wcslen(text), font, &area,
++         uwp_loading.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP,
++         DWRITE_MEASURING_MODE_NATURAL);
++}
++
++static void uwp_loading_bar(float left, float top, float right, float bottom,
++      float red, float green, float blue)
++{
++   D2D1_COLOR_F color = { red, green, blue, 1.0f };
++   D2D1_RECT_F bar    = { left, top, right, bottom };
++
++   uwp_loading.brush->SetColor(&color);
++   uwp_loading.draw->FillRectangle(&bar, uwp_loading.brush);
++}
++
++/* path: the game, percent: how much of it is here */
++static void uwp_loading_show(IUnknown *window, const char *path, int percent)
++{
++   D2D1_COLOR_F back = { 0.06f, 0.06f, 0.06f, 1.0f };
++   DXGI_PRESENT_PARAMETERS present;
++   wchar_t name[256];
++   const char *file;
++   const char *slash;
++   float w, h;
++   int i;
++
++   if (uwp_loading.failed)
++      return;
++   if (!uwp_loading.d3d && !uwp_loading_begin(window))
++   {
++      uwp_loading_end();
++      uwp_loading.failed = true;
++      return;
++   }
++   if (percent == uwp_loading.percent)
++      return;
++   uwp_loading.percent = percent;
++
++   /* "smb://server/games/Resident Evil 4 (USA) (Disc 1).rvz" is
++    * "Resident Evil 4" */
++   file = path;
++   for (slash = path; *slash; slash++)
++      if (*slash == '/' || *slash == '\\')
++         file = slash + 1;
++   if (!MultiByteToWideChar(CP_UTF8, 0, file, -1, name, 255))
++      name[0] = 0;
++   name[255] = 0;
++   for (i = (int)wcslen(name) - 1; i > 0; i--)
++      if (name[i] == L'.')
++      {
++         name[i] = 0;
++         break;
++      }
++   for (i = 1; name[i - 1] && name[i]; i++)
++      if (name[i] == L' ' && name[i + 1] == L'(')
++         name[i] = 0;
++
++   w = uwp_loading.width;
++   h = uwp_loading.height;
++
++   uwp_loading.draw->BeginDraw();
++   uwp_loading.draw->Clear(&back);
++   uwp_loading_text(L"Loading", uwp_loading.text_font, h * 0.36f, h / 36.0f, 0.65f);
++   uwp_loading_text(name, uwp_loading.title_font, h * 0.41f, h / 18.0f, 1.0f);
++   uwp_loading_bar(w * 0.3f, h * 0.55f, w * 0.7f, h * 0.562f, 0.2f, 0.2f, 0.2f);
++   uwp_loading_bar(w * 0.3f, h * 0.55f, w * (0.3f + 0.4f * percent / 100.0f),
++         h * 0.562f, 0.06f, 0.6f, 0.06f);
++   uwp_loading_text(L"Big games take up to half a minute", uwp_loading.text_font,
++         h * 0.6f, h / 36.0f, 0.65f);
++   uwp_loading.draw->EndDraw(NULL, NULL);
++
++   memset(&present, 0, sizeof(present));
++   uwp_loading.swapchain->Present1(1, 0, &present);
++}
++
++#endif
+diff --git a/uwp/uwp_main.cpp b/uwp/uwp_main.cpp
+index 552a378..41c25e3 100644
+--- a/uwp/uwp_main.cpp
++++ b/uwp/uwp_main.cpp
+@@ -52,6 +52,7 @@
+ #include "../verbosity.h"
+ #include "uwp_func.h"
+ #include "uwp_async.h"
++#include "uwp_loading.h"
+ 
+ using namespace RetroArchUWP;
+ 
+@@ -946,9 +947,18 @@ extern "C" {
+ 
+    void* uwp_get_corewindow(void)
+    {
++      /* A video driver is about to use the window */
++      uwp_loading_end();
+       return winrt::get_abi(CoreWindow::GetForCurrentThread());
+    }
+ 
++   void uwp_loading_screen(const char *path, int percent)
++   {
++      CoreWindow window = CoreWindow::GetForCurrentThread();
++      if (window)
++         uwp_loading_show((::IUnknown*)winrt::get_abi(window), path, percent);
++   }
++
+    int current_height = -1;
+ 
+    int uwp_get_height(void)
