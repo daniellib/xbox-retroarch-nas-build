@@ -1,0 +1,77 @@
+@@@ yabause/src/scsp.c
+@ 1629 1629
+static s32 scsp_null_rates[0x21];             // null envelope step
+#define scsp_null_rate (scsp_null_rates + 1)  // the lowest octave reads one before
+@@@ yabause/src/thr-rthreads.c
+@ 40 39
+volatile int YabThreadsRun = 1;
+@ 75 74
+}
+
+/* The threads have to be gone before the memory they draw from is released,
+ * and before the core itself is unloaded. */
+void YabThreadsStop(void)
+{
+   unsigned int id;
+
+   YabThreadsRun = 0;
+   for (id = 0; id < YAB_NUM_THREADS; id++)
+   {
+      if (thread_handle[id].running != 1)
+         continue;
+      YabThreadWake(id);
+      YabThreadWait(id);
+      scond_free(thread_handle[id].cond);
+      slock_free(thread_handle[id].mutex);
+      thread_handle[id].cond = NULL;
+      thread_handle[id].mutex = NULL;
+      thread_handle[id].thd = NULL;
+      thread_handle[id].wake = 0;
+   }
+   YabThreadsRun = 1;
+@@@ yabause/src/threads.h
+@ 69 68
+// YabThreadsStop:  End all threads, once they are done with what they are
+// doing. Their loops have to run on YabThreadsRun.
+extern volatile int YabThreadsRun;
+void YabThreadsStop(void);
+
+@@@ yabause/src/vidsoft.c
+@ 2097 2097
+   while (YabThreadsRun) \
+@ 2126 2126
+   while (YabThreadsRun)
+@ 2160 2160
+   while (YabThreadsRun)
+@ 3953 3952
+         vidsoft_thread_context.draw_finished[which_layer] = 0;
+@ 3954 3954
+@ 4031 4030
+      vidsoft_thread_context.draw_finished[TITAN_SPRITE] = 0;
+@ 4032 4032
+@@@ yabause/src/titan/titan.c
+@ 212 212
+   while (YabThreadsRun) \
+@ 399 410
+@ 413 412
+
+   for (i = 0; i < 5; i++)
+   {
+      priority_thread_context.draw_finished[i] = 1;
+      priority_thread_context.need_draw[i] = 0;
+   }
+
+   YabThreadStart(YAB_THREAD_VIDSOFT_PRIORITY_0, VidsoftPriorityThread0, NULL);
+   YabThreadStart(YAB_THREAD_VIDSOFT_PRIORITY_1, VidsoftPriorityThread1, NULL);
+   YabThreadStart(YAB_THREAD_VIDSOFT_PRIORITY_2, VidsoftPriorityThread2, NULL);
+   YabThreadStart(YAB_THREAD_VIDSOFT_PRIORITY_3, VidsoftPriorityThread3, NULL);
+   YabThreadStart(YAB_THREAD_VIDSOFT_PRIORITY_4, VidsoftPriorityThread4, NULL);
+@ 576 575
+   priority_thread_context.draw_finished[which] = 0;
+@ 577 577
+@@@ yabause/src/libretro/libretro.c
+@ 34 33
+#include "threads.h"
+@ 1214 1214
+   YabThreadsStop();
+   YabauseDeInit();
