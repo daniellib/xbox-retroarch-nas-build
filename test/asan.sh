@@ -22,3 +22,5 @@ cd ../../../..
 x86_64-w64-mingw32-clang -O2 $A -I clown/libretro-common/include -o out/coretest_asan.exe test/coretest.c
 cp lm/x86_64-w64-mingw32/bin/*.dll out/
 for n in yab_asan clown_asan; do x86_64-w64-mingw32-nm -n out/$n.dll > out/$n.map; done
+sed -n '/^+++ b\/uwp\/uwp_loading.h/,/^diff /p' patches/retroarch-uwp-loading-screen.patch | sed -n 's/^+\([^+]\|$\)/\1/p' > test/uwp_loading.h
+x86_64-w64-mingw32-clang++ -x c++ -O2 -static -o out/loadtest.exe test/loadtest.txt -ld3d11 -ldxgi -ld2d1 -ldwrite -ldxguid -luuid
