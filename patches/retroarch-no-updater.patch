@@ -1,0 +1,106 @@
+diff --git a/menu/menu_displaylist.c b/menu/menu_displaylist.c
+index 2f8d115..419fe28 100644
+--- a/menu/menu_displaylist.c
++++ b/menu/menu_displaylist.c
+@@ -1150,6 +1150,7 @@ end:
+             }
+          }
+ 
++#if 0 /* This build comes with its own cores. Nothing replaces them. */
+          /* Backup core */
+          if (menu_entries_append(list,
+                   msg_hash_to_str(MENU_ENUM_LABEL_VALUE_CORE_CREATE_BACKUP),
+@@ -1195,6 +1196,7 @@ end:
+                      MENU_ENUM_LABEL_CORE_DELETE,
+                      MENU_SETTING_ACTION_CORE_DELETE, 0, 0, NULL))
+                count++;
++#endif
+ #endif
+ 
+          /* Reset core options */
+@@ -1387,7 +1389,7 @@ static unsigned menu_displaylist_parse_core_manager_list(file_list_t *list,
+       }
+    }
+ 
+-#ifndef IOS
++#if 0 /* This build comes with its own cores */
+    /* Add 'sideload core' entry */
+    if (!kiosk_mode_enable)
+       if (menu_entries_append(list,
+@@ -6653,7 +6655,7 @@ bool menu_displaylist_process(menu_displaylist_info_t *info)
+    if (info_flags & MD_FLAG_NEED_SORT)
+       file_list_sort_on_alt(info_list);
+ 
+-#ifdef HAVE_NETWORKING
++#if 0 /* This build comes with its own cores */
+    if (      settings->bools.menu_show_core_updater
+          && !settings->bools.kiosk_mode_enable)
+    {
+@@ -10989,7 +10991,7 @@ unsigned menu_displaylist_build_list(
+                {MENU_ENUM_LABEL_CONTENT_SHOW_EXPLORE,                                  PARSE_ONLY_BOOL, true  },
+                {MENU_ENUM_LABEL_CONTENT_SHOW_SETTINGS,                                 PARSE_ONLY_BOOL, true  },
+                {MENU_ENUM_LABEL_CONTENT_SHOW_SETTINGS_PASSWORD,                        PARSE_ONLY_STRING, true},
+-#ifdef HAVE_ONLINE_UPDATER
++#if 0 /* There is no online updater in this build */
+                {MENU_ENUM_LABEL_MENU_SHOW_ONLINE_UPDATER,                              PARSE_ONLY_BOOL, true  },
+                {MENU_ENUM_LABEL_MENU_SHOW_CORE_UPDATER,                                PARSE_ONLY_BOOL, true  },
+ #endif
+@@ -12195,7 +12197,7 @@ unsigned menu_displaylist_build_list(
+       case DISPLAYLIST_CORE_SETTINGS_LIST:
+          {
+             static const menu_displaylist_build_info_t build_list[] = {
+-#ifdef HAVE_ONLINE_UPDATER
++#if 0 /* There is no online updater in this build */
+                {MENU_ENUM_LABEL_UPDATER_SETTINGS,                  PARSE_ACTION},
+ #endif
+                {MENU_ENUM_LABEL_CORE_INFO_CACHE_ENABLE,            PARSE_ONLY_BOOL},
+@@ -15953,7 +15955,7 @@ static bool menu_displaylist_ctl_internal(
+                            PARSE_ACTION, false) == 0)
+                      count++;
+ 
+-#ifdef HAVE_ONLINE_UPDATER
++#if 0 /* There is no online updater in this build */
+                if (      settings->bools.menu_show_online_updater
+                      && !settings->bools.kiosk_mode_enable)
+                   if (MENU_DISPLAYLIST_PARSE_SETTINGS_ENUM(info->list,
+diff --git a/tasks/task_core_backup.c b/tasks/task_core_backup.c
+index fd70847..e44191b 100644
+--- a/tasks/task_core_backup.c
++++ b/tasks/task_core_backup.c
+@@ -1281,6 +1281,9 @@ bool task_push_core_restore(const char *backup_path, const char *dir_libretro,
+ 
+    core_path[0]  = '\0';
+ 
++   /* This build comes with its own cores. Nothing replaces them. */
++   goto error;
++
+    /* Sanity check */
+    if (    (!backup_path || !*backup_path)
+        || !path_is_valid(backup_path)
+diff --git a/tasks/task_core_updater.c b/tasks/task_core_updater.c
+index 5ea67ef..d99f3f9 100644
+--- a/tasks/task_core_updater.c
++++ b/tasks/task_core_updater.c
+@@ -1365,10 +1365,8 @@ void *task_push_core_updater_download(
+       const char *path_dir_libretro,
+       const char *path_dir_core_assets)
+ {
+-   return task_push_core_updater_download_internal(
+-         core_list, filename, crc, mute, auto_backup,
+-         auto_backup_history_size, path_dir_libretro,
+-         path_dir_core_assets, NULL);
++   /* This build comes with its own cores. Nothing replaces them. */
++   return NULL;
+ }
+ 
+ /**************************/
+@@ -1744,6 +1742,9 @@ void task_push_update_installed_cores(
+       goto error;
+ #endif
+ 
++   /* This build comes with its own cores. Nothing replaces them. */
++   goto error;
++
+    /* Sanity check */
+    if (  !update_installed_handle
+        || (!path_dir_libretro || !*path_dir_libretro))

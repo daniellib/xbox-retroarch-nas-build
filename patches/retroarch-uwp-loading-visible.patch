@@ -1,0 +1,216 @@
+diff --git a/uwp/uwp_loading.h b/uwp/uwp_loading.h
+index 082bd07..de507ab 100644
+--- a/uwp/uwp_loading.h
++++ b/uwp/uwp_loading.h
+@@ -30,8 +30,15 @@ static struct
+    float width, height;
+    int percent;
+    bool failed;
++   /* for the log: how far the setup got, the last result, pictures shown */
++   int step;
++   HRESULT result;
++   int shown;
+ } uwp_loading;
+ 
++#define UWP_LOADING_TRY(call) \
++   (uwp_loading.step++, SUCCEEDED(uwp_loading.result = (call)))
++
+ template <typename T> static void uwp_loading_release(T **object)
+ {
+    if (*object)
+@@ -93,32 +100,36 @@ static bool uwp_loading_begin(IUnknown *window)
+    bitmap.bitmapOptions         = (D2D1_BITMAP_OPTIONS)(
+          D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW);
+ 
++   uwp_loading.step   = 0;
++   uwp_loading.shown  = 0;
++   uwp_loading.result = S_OK;
++
+    if (     window
+-         && SUCCEEDED(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
++         && UWP_LOADING_TRY(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, NULL, 0, D3D11_SDK_VERSION,
+                &uwp_loading.d3d, NULL, &uwp_loading.d3d_context))
+-         && SUCCEEDED(uwp_loading.d3d->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi))
+-         && SUCCEEDED(dxgi->GetAdapter(&adapter))
+-         && SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory2), (void**)&factory))
+-         && SUCCEEDED(UWP_LOADING_SWAPCHAIN(factory, uwp_loading.d3d, window,
++         && UWP_LOADING_TRY(uwp_loading.d3d->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi))
++         && UWP_LOADING_TRY(dxgi->GetAdapter(&adapter))
++         && UWP_LOADING_TRY(adapter->GetParent(__uuidof(IDXGIFactory2), (void**)&factory))
++         && UWP_LOADING_TRY(UWP_LOADING_SWAPCHAIN(factory, uwp_loading.d3d, window,
+                &desc, &uwp_loading.swapchain))
+-         && SUCCEEDED(uwp_loading.swapchain->GetDesc1(&desc))
+-         && SUCCEEDED(uwp_loading.swapchain->GetBuffer(0, __uuidof(IDXGISurface), (void**)&surface))
+-         && SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
++         && UWP_LOADING_TRY(uwp_loading.swapchain->GetDesc1(&desc))
++         && UWP_LOADING_TRY(uwp_loading.swapchain->GetBuffer(0, __uuidof(IDXGISurface), (void**)&surface))
++         && UWP_LOADING_TRY(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                __uuidof(ID2D1Factory1), &options, (void**)&d2d))
+-         && SUCCEEDED(d2d->CreateDevice(dxgi, &uwp_loading.d2d))
+-         && SUCCEEDED(uwp_loading.d2d->CreateDeviceContext(
++         && UWP_LOADING_TRY(d2d->CreateDevice(dxgi, &uwp_loading.d2d))
++         && UWP_LOADING_TRY(uwp_loading.d2d->CreateDeviceContext(
+                D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &uwp_loading.draw))
+-         && SUCCEEDED(uwp_loading.draw->CreateBitmapFromDxgiSurface(surface,
++         && UWP_LOADING_TRY(uwp_loading.draw->CreateBitmapFromDxgiSurface(surface,
+                &bitmap, &uwp_loading.target))
+-         && SUCCEEDED(uwp_loading.draw->CreateSolidColorBrush(&white, NULL, &uwp_loading.brush))
+-         && SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
++         && UWP_LOADING_TRY(uwp_loading.draw->CreateSolidColorBrush(&white, NULL, &uwp_loading.brush))
++         && UWP_LOADING_TRY(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+                __uuidof(IDWriteFactory), (IUnknown**)&write))
+-         && SUCCEEDED(write->CreateTextFormat(L"Segoe UI", NULL,
++         && UWP_LOADING_TRY(write->CreateTextFormat(L"Segoe UI", NULL,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL, desc.Height / 18.0f, L"en-us",
+                &uwp_loading.title_font))
+-         && SUCCEEDED(write->CreateTextFormat(L"Segoe UI", NULL,
++         && UWP_LOADING_TRY(write->CreateTextFormat(L"Segoe UI", NULL,
+                DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL, desc.Height / 36.0f, L"en-us",
+                &uwp_loading.text_font)))
+@@ -222,7 +233,8 @@ static void uwp_loading_show(IUnknown *window, const char *path, int percent)
+    uwp_loading.draw->EndDraw(NULL, NULL);
+ 
+    memset(&present, 0, sizeof(present));
+-   uwp_loading.swapchain->Present1(1, 0, &present);
++   uwp_loading.result = uwp_loading.swapchain->Present1(1, 0, &present);
++   uwp_loading.shown++;
+ }
+ 
+ #endif
+diff --git a/uwp/uwp_main.cpp b/uwp/uwp_main.cpp
+index ef438c4..159aec7 100644
+--- a/uwp/uwp_main.cpp
++++ b/uwp/uwp_main.cpp
+@@ -345,6 +345,29 @@ static bool uwp_start_pending = false;
+ static int uwp_start_argc     = 0;
+ static std::vector<char*> uwp_start_argv;
+ static std::vector<std::string> uwp_start_args;
++/* Busy starting a game. A game that is picked meanwhile comes after it. */
++static bool uwp_start_busy    = false;
++static std::vector<std::string> uwp_next_args;
++
++static void uwp_start_set(std::vector<std::string> &args)
++{
++   size_t i;
++   uwp_start_args.swap(args);
++   args.clear();
++   uwp_start_argv.clear();
++   for (i = 0; i < uwp_start_args.size(); i++)
++      uwp_start_argv.push_back((char*)uwp_start_args[i].c_str());
++   uwp_start_argv.push_back(nullptr);
++   uwp_start_argc    = (int)uwp_start_args.size();
++   uwp_start_pending = true;
++}
++
++static void uwp_start_done(void)
++{
++   uwp_start_busy = false;
++   if (!uwp_next_args.empty())
++      uwp_start_set(uwp_next_args);
++}
+ 
+ /* This method is called after the window becomes active. */
+ void App::Run()
+@@ -449,7 +472,7 @@ void App::Uninitialize()
+ 
+ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEventArgs const& args)
+ {
+-   if (m_initialized || uwp_start_pending)
++   if (m_initialized || uwp_start_pending || uwp_start_busy)
+    {
+       int argc = 0;
+       std::vector<char*> argv;
+@@ -459,6 +482,14 @@ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEven
+ 
+       ParseProtocolArgs(args, &argc, &argv, &argvTmp);
+ 
++      if (uwp_start_busy)
++      {
++         uwp_next_args.clear();
++         if (argc > 1 && argvTmp != uwp_start_args)
++            uwp_next_args.swap(argvTmp);
++         return;
++      }
++
+       /* With a game still open in the background, the frontend was used to
+        * pick another one. Run() changes over to it. The same game again
+        * just carries on. */
+@@ -466,16 +497,7 @@ void App::OnActivated(CoreApplicationView const& applicationView, IActivatedEven
+             && argc > 1
+             && (     argvTmp != uwp_start_args
+                   || !(content_state_get_ptr()->flags & CONTENT_ST_FLAG_IS_INITED)))
+-      {
+-         size_t i;
+-         uwp_start_args.swap(argvTmp);
+-         uwp_start_argv.clear();
+-         for (i = 0; i < uwp_start_args.size(); i++)
+-            uwp_start_argv.push_back((char*)uwp_start_args[i].c_str());
+-         uwp_start_argv.push_back(nullptr);
+-         uwp_start_argc    = (int)uwp_start_args.size();
+-         uwp_start_pending = true;
+-      }
++         uwp_start_set(argvTmp);
+       return;
+    }
+ 
+@@ -490,6 +512,8 @@ void App::Start()
+ {
+    int i, ret;
+ 
++   uwp_start_busy = true;
++
+    /* Let the window come up before the (possibly long) start */
+    for (i = 0; i < 20; i++)
+    {
+@@ -544,6 +568,8 @@ void App::Start()
+       if (reset) /* Restart driver */
+          command_event(CMD_EVENT_REINIT, NULL);
+    }
++
++   uwp_start_done();
+ }
+ 
+ /* Close the running game like "Close Content" does, then start the new one
+@@ -554,6 +580,7 @@ void App::ChangeGame()
+    bool load_dummy_core  = true;
+ 
+    uwp_start_pending     = false;
++   uwp_start_busy        = true;
+    RARCH_LOG("[UWP] Another game was picked, changing to it.\n");
+ 
+    command_event(CMD_EVENT_UNLOAD_CORE, &load_dummy_core);
+@@ -570,6 +597,8 @@ void App::ChangeGame()
+       RARCH_ERR("[UWP] Changing the game failed.\n");
+       CoreApplication::Exit();
+    }
++
++   uwp_start_done();
+ }
+ 
+ void App::OnSuspending(IInspectable const& sender, SuspendingEventArgs const& args)
+@@ -1001,8 +1030,20 @@ extern "C" {
+    void uwp_loading_screen(const char *path, int percent)
+    {
+       CoreWindow window = CoreWindow::GetForCurrentThread();
+-      if (window)
+-         uwp_loading_show((::IUnknown*)winrt::get_abi(window), path, percent);
++      if (!window)
++         return;
++
++      uwp_loading_show((::IUnknown*)winrt::get_abi(window), path, percent);
++
++      /* The Xbox keeps its own start-up screen in front for as long as the
++       * window doesn't answer, and the copy can take half a minute. */
++      window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
++
++      if (percent == 100)
++         RARCH_LOG("[UWP] Loading picture: %s, step %d, result %08lX, shown %d times, window %s.\n",
++               uwp_loading.d3d ? "up" : "not up", uwp_loading.step,
++               (unsigned long)uwp_loading.result, uwp_loading.shown,
++               window.Visible() ? "visible" : "hidden");
+    }
+ 
+    int current_height = -1;
